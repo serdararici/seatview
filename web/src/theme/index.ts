@@ -13,6 +13,12 @@ export const colors = {
   sky: "#1b2440", // canvas background / fog
   ground: "#27302a", // park ground around the venue
   terrace: "#b9ae9a", // stone seating steps
+  stairs: "#d6ccb8", // aisle stairs: a lighter stone so aisles read from afar
+  walkway: "#a59a86", // walkway between the tiers
+  wall: "#8c8271", // low wall in front of the upper tier
+  apron: "#9a948a", // flat concrete in front of the first row
+  pit: "#3a3631", // orchestra pit floor and walls
+  booth: "#4b4f57", // technical booth
   stage: "#6e4e37", // wooden stage floor
   stageEdge: "#4a3424",
   seat: "#5b6b8c", // unselected seats

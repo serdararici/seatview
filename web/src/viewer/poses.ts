@@ -1,7 +1,8 @@
 // Camera poses for the venue scene. Plain math on [x, y, z] arrays (meters),
-// same coordinate system as src/engine/types.ts.
+// same coordinate system as src/engine/types.ts. The arc center is the origin,
+// but cameras aim at the stage, which is placed independently of it.
 
-import { rowRadius } from "@/engine/generators/amphitheater";
+import { venueBounds, venueOutlinePoints } from "@/engine/layout/amphitheaterLayout";
 import type { Seat, Vec3, VenueConfig } from "@/engine/types";
 
 export interface CameraPose {
@@ -11,10 +12,14 @@ export interface CameraPose {
   target: Vec3;
 }
 
-/** Outermost row radius over all blocks: rough size of the seating area. */
-export function seatingRadius(venue: VenueConfig): number {
-  return Math.max(...venue.blocks.map((b) => rowRadius(b, b.rows)));
-}
+/** Vertical field of view of the scene camera, in degrees. */
+export const CAMERA_FOV = 60;
+
+/** Seated eye height above the row floor, in meters. */
+export const EYE_HEIGHT = 1.1;
+
+/** Extra room around the venue in the framed views (1.1 = 10 % margin). */
+const FRAME_MARGIN = 1.1;
 
 /** Center of the stage's top surface: what every seat looks at. */
 export function stageCenter(venue: VenueConfig): Vec3 {
@@ -23,18 +28,57 @@ export function stageCenter(venue: VenueConfig): Vec3 {
   return [x, height, z - depth / 2];
 }
 
-/** Elevated view from behind the audience, looking at the stage. */
-export function overviewPose(venue: VenueConfig): CameraPose {
-  const [cx, , cz] = venue.stage.position;
-  const R = seatingRadius(venue);
-  return {
-    position: [cx, R * 0.9, cz + R * 1.75],
-    target: stageCenter(venue),
-  };
+/** Half of the vertical and horizontal field of view, in radians. */
+function halfFov(aspect: number): { v: number; h: number } {
+  const v = (CAMERA_FOV * Math.PI) / 360;
+  return { v, h: Math.atan(Math.tan(v) * aspect) };
 }
 
-/** Seated eye height above the row floor, in meters. */
-export const EYE_HEIGHT = 1.1;
+/**
+ * Elevated view from behind the audience, looking at the middle of the venue.
+ * Finds the smallest distance at which every outline point of the venue
+ * projects inside the frame (with margin). Fitting the real points matters:
+ * the near edge of the seating is much closer to the camera than the center,
+ * and a bounding sphere would leave the venue far too small.
+ */
+export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
+  const { min, max } = venueBounds(venue);
+  const center: Vec3 = [(min[0] + max[0]) / 2, max[1] / 3, (min[2] + max[2]) / 2];
+  // Look down at ~35° from behind the audience (+z side).
+  const elev = (35 * Math.PI) / 180;
+  const dir: Vec3 = [0, Math.sin(elev), Math.cos(elev)]; // center -> camera
+  const { v, h } = halfFov(aspect);
+  const tanV = Math.tan(v) / FRAME_MARGIN;
+  const tanH = Math.tan(h) / FRAME_MARGIN;
+  const points = venueOutlinePoints(venue);
+
+  // Camera basis: forward = -dir = (0, -sin, -cos), right = +x and
+  // up = (0, cos, -sin), perpendicular to forward in the y/z plane.
+  // A point is in frame when |right offset| <= depth·tanH and |up offset| <= depth·tanV.
+  const fits = (dist: number) =>
+    points.every(([x, y, z]) => {
+      const px = x - center[0];
+      const py = y - (center[1] + dist * dir[1]);
+      const pz = z - (center[2] + dist * dir[2]);
+      const depth = -(py * dir[1] + pz * dir[2]); // along the view direction
+      if (depth <= 0.1) return false;
+      const up = py * Math.cos(elev) - pz * Math.sin(elev);
+      return Math.abs(px) <= depth * tanH && Math.abs(up) <= depth * tanV;
+    });
+
+  // Bisection between a distance that is too close and one that surely fits.
+  let lo = 1;
+  let hi = 2000;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) hi = mid;
+    else lo = mid;
+  }
+  return {
+    position: [center[0], center[1] + hi * dir[1], center[2] + hi * dir[2]],
+    target: center,
+  };
+}
 
 /** First-person view from a seat: eye above the seat, looking at the stage center. */
 export function seatPose(seat: Seat, venue: VenueConfig): CameraPose {
@@ -45,15 +89,20 @@ export function seatPose(seat: Seat, venue: VenueConfig): CameraPose {
   };
 }
 
-/** Straight-down view over stage + seating, to check the layout. */
-export function topDownPose(venue: VenueConfig): CameraPose {
-  const [cx, , cz] = venue.stage.position;
-  const R = seatingRadius(venue);
-  // Midpoint between the back of the stage and the last row.
-  const midZ = cz + (R - venue.stage.depth) / 2;
+/** Straight-down view over the whole venue (stage, both tiers), to check the layout. */
+export function topDownPose(venue: VenueConfig, aspect: number): CameraPose {
+  const { min, max } = venueBounds(venue);
+  const cx = (min[0] + max[0]) / 2;
+  const cz = (min[2] + max[2]) / 2;
+  const { v, h } = halfFov(aspect);
+  // Looking down -y, screen up = -z (stage at the top of the screen, like the
+  // seating plan): x extent fills the horizontal FOV, z extent the vertical one.
+  // Height is measured from the tallest structure so its top is in frame too.
+  const height =
+    max[1] + FRAME_MARGIN * Math.max((max[2] - min[2]) / 2 / Math.tan(v), (max[0] - min[0]) / 2 / Math.tan(h));
   return {
     // Tiny z offset: looking exactly along -y makes lookAt/orbit degenerate.
-    position: [cx, R * 2.4, midZ + 0.01],
-    target: [cx, 0, midZ],
+    position: [cx, height, cz + 0.01],
+    target: [cx, 0, cz],
   };
 }

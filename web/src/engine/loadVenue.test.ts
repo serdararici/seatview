@@ -20,19 +20,36 @@ describe("loadVenue", () => {
 
 describe("parseVenue", () => {
   const valid = loadVenue("harbiye-acikhava");
-
-  it("names the offending field", () => {
-    const bad = { ...valid, blocks: [{ ...valid.blocks[0], seatSpacing: 0 }] };
-    expect(() => parseVenue(bad)).toThrow("venue.blocks[0].seatSpacing must be greater than 0.");
+  const withBlock = (patch: object, i = 1) => ({
+    ...valid,
+    blocks: valid.blocks.map((b, k) => (k === i ? { ...b, ...patch } : b)),
   });
 
-  it("rejects a first row too short for one seat", () => {
-    const bad = { ...valid, blocks: [{ ...valid.blocks[0], seatSpacing: 100 }] };
-    expect(() => parseVenue(bad)).toThrow(/shorter than seatSpacing/);
+  it("names the offending field", () => {
+    expect(() => parseVenue(withBlock({ seatSpacing: 0 }, 0))).toThrow(
+      "venue.blocks[0].seatSpacing must be greater than 0.",
+    );
   });
 
   it("rejects duplicate block ids", () => {
     const bad = { ...valid, blocks: [valid.blocks[0], valid.blocks[0]] };
-    expect(() => parseVenue(bad)).toThrow(/duplicate block id/);
+    expect(() => parseVenue(bad)).toThrow(/duplicate id/);
+  });
+
+  it("rejects a seatsPerRow array with the wrong length", () => {
+    expect(() => parseVenue(withBlock({ seatsPerRow: [1, 2] }))).toThrow(/one entry per row/);
+  });
+
+  it("rejects an unknown tier", () => {
+    expect(() => parseVenue(withBlock({ tier: "balcony" }))).toThrow(/not defined in structures.tiers/);
+  });
+
+  it("rejects a block that leaves its tier's row grid", () => {
+    expect(() => parseVenue(withBlock({ firstRowRadius: 15.9 }))).toThrow(/not on the row grid/);
+    expect(() => parseVenue(withBlock({ baseHeight: 1 }))).toThrow(/baseHeight must be/);
+  });
+
+  it("rejects a row wider than half a circle", () => {
+    expect(() => parseVenue(withBlock({ seatSpacing: 10 }))).toThrow(/half a circle/);
   });
 });

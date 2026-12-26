@@ -150,7 +150,9 @@ export default function CameraRig({ pose, mode }: Props) {
   useFrame((_, dt) => {
     const m = move.current;
     if (m) {
-      m.t = Math.min(1, m.t + dt / cameraMoveSeconds);
+      // A non-finite frame delta (e.g. a throttled background tab) must not
+      // leave the camera at NaN: finish the move instead.
+      m.t = Number.isFinite(dt) ? Math.min(1, m.t + dt / cameraMoveSeconds) : 1;
       const e = easeInOutCubic(m.t);
       camera.position.lerpVectors(m.fromPos, m.toPos, e);
       camera.quaternion.slerpQuaternions(m.fromQuat, m.toQuat, e);
@@ -188,7 +190,7 @@ export default function CameraRig({ pose, mode }: Props) {
       // Keep the camera above the ground and within a sensible range (meters).
       maxPolarAngle={Math.PI / 2 - 0.05}
       minDistance={3}
-      maxDistance={250}
+      maxDistance={400}
     />
   );
 }

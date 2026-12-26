@@ -3,7 +3,17 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { BlockConfig, StageConfig, Vec3, VenueConfig } from "./types";
+import { rowRadius, seatsInRow } from "./generators/amphitheater";
+import { tierRowCount } from "./layout/amphitheaterLayout";
+import type {
+  BlockConfig,
+  StageConfig,
+  StructuresConfig,
+  TierConfig,
+  Vec2,
+  Vec3,
+  VenueConfig,
+} from "./types";
 
 const VENUE_TYPES = ["amphitheater", "cinema", "train"] as const;
 const DATA_STATUSES = ["sample", "verified"] as const;
@@ -66,11 +76,10 @@ export function parseVenue(raw: unknown, label = "venue"): VenueConfig {
     throw new Error(`${label}.blocks must be a non-empty array.`);
   }
   const blocks = v.blocks.map((b, i) => parseBlock(b, `${label}.blocks[${i}]`));
-  const ids = new Set<string>();
-  for (const b of blocks) {
-    if (ids.has(b.id)) throw new Error(`${label}.blocks: duplicate block id "${b.id}".`);
-    ids.add(b.id);
-  }
+  uniqueIds(blocks, `${label}.blocks`);
+
+  const structures = parseStructures(v.structures, `${label}.structures`);
+  checkBlocksOnTiers(blocks, structures, label);
 
   const venue: VenueConfig = {
     id: str(v.id, `${label}.id`),
@@ -79,6 +88,7 @@ export function parseVenue(raw: unknown, label = "venue"): VenueConfig {
     type,
     stage: parseStage(v.stage, `${label}.stage`),
     blocks,
+    structures,
     dataStatus,
   };
   if (v.notes !== undefined) venue.notes = str(v.notes, `${label}.notes`);
@@ -99,27 +109,147 @@ function parseBlock(raw: unknown, label: string): BlockConfig {
   const b = asObject(raw, label);
   const block: BlockConfig = {
     id: str(b.id, `${label}.id`),
+    label: str(b.label, `${label}.label`),
+    firstRowNumber: positiveInt(b.firstRowNumber, `${label}.firstRowNumber`),
     rows: positiveInt(b.rows, `${label}.rows`),
+    firstRowSeats: positiveInt(b.firstRowSeats, `${label}.firstRowSeats`),
+    lastRowSeats: positiveInt(b.lastRowSeats, `${label}.lastRowSeats`),
     seatSpacing: positive(b.seatSpacing, `${label}.seatSpacing`),
     firstRowRadius: positive(b.firstRowRadius, `${label}.firstRowRadius`),
     rowDepth: positive(b.rowDepth, `${label}.rowDepth`),
-    rowRise: finite(b.rowRise, `${label}.rowRise`),
-    baseHeight: finite(b.baseHeight, `${label}.baseHeight`),
-    startAngle: finite(b.startAngle, `${label}.startAngle`),
-    endAngle: finite(b.endAngle, `${label}.endAngle`),
+    rowRise: nonNegative(b.rowRise, `${label}.rowRise`),
+    baseHeight: nonNegative(b.baseHeight, `${label}.baseHeight`),
+    centerAngle: finite(b.centerAngle, `${label}.centerAngle`),
   };
-  if (block.endAngle <= block.startAngle) {
-    throw new Error(`${label}: endAngle must be greater than startAngle.`);
+  if (b.tier !== undefined) block.tier = str(b.tier, `${label}.tier`);
+  if (b.seatsPerRow !== undefined) {
+    if (!Array.isArray(b.seatsPerRow) || b.seatsPerRow.length !== block.rows) {
+      throw new Error(`${label}.seatsPerRow must be an array with one entry per row (${block.rows}).`);
+    }
+    block.seatsPerRow = b.seatsPerRow.map((n, i) => positiveInt(n, `${label}.seatsPerRow[${i}]`));
   }
-  if (block.endAngle - block.startAngle > 2 * Math.PI) {
-    throw new Error(`${label}: the block spans more than a full circle (endAngle - startAngle > 2*PI).`);
+  if (Math.abs(block.centerAngle) >= Math.PI / 2) {
+    throw new Error(`${label}.centerAngle must be between -PI/2 and PI/2.`);
   }
-  // The first row must hold at least one seat, otherwise the block is useless.
-  const firstArc = block.firstRowRadius * (block.endAngle - block.startAngle);
-  if (firstArc < block.seatSpacing) {
-    throw new Error(`${label}: first row arc (${firstArc.toFixed(2)} m) is shorter than seatSpacing.`);
+  // Every row must fit in less than half a circle (seat 1 stays on the +x side).
+  for (let i = 0; i < block.rows; i++) {
+    const n = seatsInRow(block, i);
+    const span = (n * block.seatSpacing) / rowRadius(block, i);
+    if (span >= Math.PI) {
+      throw new Error(`${label}: row ${i + 1} (${n} seats) spans more than half a circle.`);
+    }
   }
   return block;
+}
+
+function parseStructures(raw: unknown, label: string): StructuresConfig {
+  const s = asObject(raw, label);
+  if (!Array.isArray(s.tiers)) throw new Error(`${label}.tiers must be an array.`);
+  const tiers = s.tiers.map((t, i) => parseTier(t, `${label}.tiers[${i}]`));
+  uniqueIds(tiers, `${label}.tiers`);
+  const structures: StructuresConfig = { tiers };
+
+  if (s.walkway !== undefined) {
+    const w = asObject(s.walkway, `${label}.walkway`);
+    structures.walkway = {
+      lowerTier: tierRef(w.lowerTier, tiers, `${label}.walkway.lowerTier`),
+      upperTier: tierRef(w.upperTier, tiers, `${label}.walkway.upperTier`),
+      height: positive(w.height, `${label}.walkway.height`),
+      wallThickness: positive(w.wallThickness, `${label}.walkway.wallThickness`),
+      wallHeightAboveUpper: nonNegative(w.wallHeightAboveUpper, `${label}.walkway.wallHeightAboveUpper`),
+    };
+  }
+  if (s.orchestraPit !== undefined) {
+    const p = asObject(s.orchestraPit, `${label}.orchestraPit`);
+    structures.orchestraPit = {
+      radius: positive(p.radius, `${label}.orchestraPit.radius`),
+      depth: positive(p.depth, `${label}.orchestraPit.depth`),
+    };
+  }
+  if (s.booth !== undefined) {
+    const b = asObject(s.booth, `${label}.booth`);
+    structures.booth = {
+      center: vec2(b.center, `${label}.booth.center`),
+      width: positive(b.width, `${label}.booth.width`),
+      depth: positive(b.depth, `${label}.booth.depth`),
+      roofHeight: positive(b.roofHeight, `${label}.booth.roofHeight`),
+    };
+  }
+  return structures;
+}
+
+function parseTier(raw: unknown, label: string): TierConfig {
+  const t = asObject(raw, label);
+  return {
+    id: str(t.id, `${label}.id`),
+    firstRowRadius: positive(t.firstRowRadius, `${label}.firstRowRadius`),
+    rowDepth: positive(t.rowDepth, `${label}.rowDepth`),
+    rowRise: positive(t.rowRise, `${label}.rowRise`),
+    baseHeight: nonNegative(t.baseHeight, `${label}.baseHeight`),
+    sideMargin: nonNegative(t.sideMargin, `${label}.sideMargin`),
+    stairWidth: positive(t.stairWidth, `${label}.stairWidth`),
+  };
+}
+
+/** Tolerance (m) when comparing block rows with the tier grid. */
+const GRID_EPS = 1e-6;
+
+/**
+ * Each block on a tier must sit on the tier's row grid: same row depth and
+ * rise, first row k rows behind the tier's first row, and the matching floor
+ * height. This is what makes the slope continuous across blocks.
+ */
+function checkBlocksOnTiers(blocks: BlockConfig[], structures: StructuresConfig, label: string) {
+  for (const b of blocks) {
+    if (b.tier === undefined) continue;
+    const where = `${label}.blocks["${b.id}"]`;
+    const tier = structures.tiers.find((t) => t.id === b.tier);
+    if (!tier) throw new Error(`${where}.tier "${b.tier}" is not defined in structures.tiers.`);
+    if (Math.abs(b.rowDepth - tier.rowDepth) > GRID_EPS || Math.abs(b.rowRise - tier.rowRise) > GRID_EPS) {
+      throw new Error(`${where}: rowDepth and rowRise must equal those of tier "${tier.id}".`);
+    }
+    const k = (b.firstRowRadius - tier.firstRowRadius) / tier.rowDepth;
+    if (k < -GRID_EPS || Math.abs(k - Math.round(k)) > GRID_EPS) {
+      throw new Error(`${where}: firstRowRadius is not on the row grid of tier "${tier.id}".`);
+    }
+    const expectedBase = tier.baseHeight + Math.round(k) * tier.rowRise;
+    if (Math.abs(b.baseHeight - expectedBase) > GRID_EPS) {
+      throw new Error(`${where}: baseHeight must be ${expectedBase.toFixed(3)} to continue tier "${tier.id}".`);
+    }
+  }
+
+  const w = structures.walkway;
+  if (w) {
+    const lower = structures.tiers.find((t) => t.id === w.lowerTier)!;
+    const upper = structures.tiers.find((t) => t.id === w.upperTier)!;
+    const lowerRows = tierRowCount(lower, blocks);
+    const lastLowerFloor = lower.baseHeight + (lowerRows - 1) * lower.rowRise;
+    if (w.height < lastLowerFloor) {
+      throw new Error(`${label}.structures.walkway.height must not be below the last lower row (${lastLowerFloor}).`);
+    }
+    if (upper.baseHeight <= w.height) {
+      throw new Error(`${label}.structures.tiers["${upper.id}"].baseHeight must be above the walkway.`);
+    }
+    const lowerBack = lower.firstRowRadius + (lowerRows - 0.5) * lower.rowDepth;
+    const upperFront = upper.firstRowRadius - upper.rowDepth / 2;
+    if (upperFront - lowerBack <= w.wallThickness) {
+      throw new Error(`${label}.structures.walkway: no room between the tiers for the walkway.`);
+    }
+  }
+}
+
+function uniqueIds(items: { id: string }[], label: string) {
+  const ids = new Set<string>();
+  for (const it of items) {
+    if (ids.has(it.id)) throw new Error(`${label}: duplicate id "${it.id}".`);
+    ids.add(it.id);
+  }
+}
+
+function tierRef(x: unknown, tiers: TierConfig[], label: string): string {
+  const id = str(x, label);
+  if (!tiers.some((t) => t.id === id)) throw new Error(`${label} "${id}" is not defined in structures.tiers.`);
+  return id;
 }
 
 // --- small validation helpers; each throws an error naming the offending field ---
@@ -162,6 +292,11 @@ function positiveInt(x: unknown, label: string): number {
 function vec3(x: unknown, label: string): Vec3 {
   if (!Array.isArray(x) || x.length !== 3) throw new Error(`${label} must be an array [x, y, z].`);
   return [finite(x[0], `${label}[0]`), finite(x[1], `${label}[1]`), finite(x[2], `${label}[2]`)];
+}
+
+function vec2(x: unknown, label: string): Vec2 {
+  if (!Array.isArray(x) || x.length !== 2) throw new Error(`${label} must be an array [x, z].`);
+  return [finite(x[0], `${label}[0]`), finite(x[1], `${label}[1]`)];
 }
 
 function oneOf<T extends string>(x: unknown, allowed: readonly T[], label: string): T {

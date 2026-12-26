@@ -1,51 +1,81 @@
-// Seat generator for amphitheaters: rows are concentric arcs around the stage.
-// Pure functions only: no React, Three.js or Node imports.
+// Seat generator for amphitheaters: rows are concentric arcs around the arc
+// center (the origin). Pure functions only: no React, Three.js or Node imports.
 //
 // Coordinate system (see ../types.ts): meters and radians, x = right, y = up,
-// z = from the stage toward the audience. A block angle θ is measured around
-// the y axis from +z toward +x, so a point at radius r and angle θ around the
-// arc center c is:  (c.x + r·sin θ,  y,  c.z + r·cos θ).
+// z = toward the audience. A point at radius r and angle θ is (r·sin θ, y, r·cos θ).
+//
+// Row indexes in this file are 0-based positions inside a block (0 = closest
+// row). The printed row number is block.firstRowNumber + index.
 
 import type { BlockConfig, Seat, Vec3, VenueConfig } from "../types";
 
-/** Radius of a row (1-based) from the arc center, in meters. */
-export function rowRadius(block: BlockConfig, row: number): number {
-  return block.firstRowRadius + (row - 1) * block.rowDepth;
+/** Radius of a row from the arc center, in meters. */
+export function rowRadius(block: BlockConfig, index: number): number {
+  return block.firstRowRadius + index * block.rowDepth;
+}
+
+/** Floor height of a row, in meters: baseHeight plus one rowRise per row. */
+export function rowFloorHeight(block: BlockConfig, index: number): number {
+  return block.baseHeight + index * block.rowRise;
+}
+
+/** Printed row number of a row index. */
+export function rowNumber(block: BlockConfig, index: number): number {
+  return block.firstRowNumber + index;
 }
 
 /**
- * Floor height of a row (1-based), in meters.
- * Row 1 sits at baseHeight; every further row is rowRise higher.
+ * Rounds to the nearest integer; exact halves go to the even neighbour
+ * (2.5 -> 2, 3.5 -> 4). With this rule the linear interpolation reproduces the
+ * seat totals of the Harbiye plan notes; Math.round would add 20 seats.
  */
-export function rowFloorHeight(block: BlockConfig, row: number): number {
-  return block.baseHeight + (row - 1) * block.rowRise;
+export function roundHalfEven(x: number): number {
+  const f = Math.floor(x);
+  const d = x - f;
+  // Interpolated values are k/(rows-1) fractions; allow for float error at .5.
+  if (Math.abs(d - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+  return Math.round(x);
 }
 
 /**
- * How many seats fit in a row at the block's seat spacing.
- * Each seat takes `seatSpacing` meters of arc, so the count is the arc length
- * divided by the spacing, rounded down. Outer rows have a longer arc and
- * therefore more seats.
+ * Seats in a row: seatsPerRow[index] when given, otherwise linear
+ * interpolation from firstRowSeats (index 0) to lastRowSeats (last index).
  */
-export function seatsInRow(block: BlockConfig, row: number): number {
-  const arcLength = rowRadius(block, row) * (block.endAngle - block.startAngle);
-  // Small epsilon so an arc of exactly n·spacing is not lost to float error.
-  return Math.max(0, Math.floor(arcLength / block.seatSpacing + 1e-9));
+export function seatsInRow(block: BlockConfig, index: number): number {
+  if (block.seatsPerRow) return block.seatsPerRow[index];
+  if (block.rows === 1) return block.firstRowSeats;
+  const t = index / (block.rows - 1);
+  return roundHalfEven(block.firstRowSeats + (block.lastRowSeats - block.firstRowSeats) * t);
+}
+
+/** Total seats of a block. */
+export function blockSeatCount(block: BlockConfig): number {
+  let n = 0;
+  for (let i = 0; i < block.rows; i++) n += seatsInRow(block, i);
+  return n;
 }
 
 /**
- * Angles (radians) of the seats in a row, in increasing order.
+ * Angles (radians) of the seats in a row, in seat-number order: seat 1 first.
  * Seats are spread at exactly `seatSpacing` meters of arc (= seatSpacing / r
- * radians) and the group is centered in the block's angular range. That leaves
- * at least half a spacing free at each block edge, so seats of neighbouring
- * blocks cannot overlap as long as the blocks' angle ranges do not overlap.
+ * radians) and centered on block.centerAngle. Seat 1 has the largest angle,
+ * i.e. it is on the +x side of the row.
  */
-export function seatAngles(block: BlockConfig, row: number): number[] {
-  const n = seatsInRow(block, row);
-  const r = rowRadius(block, row);
-  const step = block.seatSpacing / r;
-  const mid = (block.startAngle + block.endAngle) / 2;
-  return Array.from({ length: n }, (_, k) => mid + (k - (n - 1) / 2) * step);
+export function seatAngles(block: BlockConfig, index: number): number[] {
+  const n = seatsInRow(block, index);
+  const step = block.seatSpacing / rowRadius(block, index);
+  return Array.from({ length: n }, (_, k) => block.centerAngle + ((n - 1) / 2 - k) * step);
+}
+
+/**
+ * Angular range [min, max] (radians) a row occupies: the outer seats plus half
+ * a seat spacing on each side, so neighbouring ranges that just touch still
+ * keep one full spacing between their seats.
+ */
+export function rowAngleRange(block: BlockConfig, index: number): [number, number] {
+  const n = seatsInRow(block, index);
+  const half = (n * block.seatSpacing) / 2 / rowRadius(block, index);
+  return [block.centerAngle - half, block.centerAngle + half];
 }
 
 /**
@@ -58,25 +88,20 @@ export function yawOf(dx: number, dz: number): number {
 
 /** Generates every seat of an amphitheater venue. */
 export function generateSeats(venue: VenueConfig): Seat[] {
-  // Arc center = front-edge center of the stage (on the ground plane).
-  const [cx, , cz] = venue.stage.position;
   const seats: Seat[] = [];
-
   for (const block of venue.blocks) {
-    for (let row = 1; row <= block.rows; row++) {
-      const r = rowRadius(block, row);
-      const y = rowFloorHeight(block, row);
-      seatAngles(block, row).forEach((theta, k) => {
-        const x = cx + r * Math.sin(theta);
-        const z = cz + r * Math.cos(theta);
-        const position: Vec3 = [x, y, z];
+    for (let i = 0; i < block.rows; i++) {
+      const r = rowRadius(block, i);
+      const y = rowFloorHeight(block, i);
+      seatAngles(block, i).forEach((theta, k) => {
+        const position: Vec3 = [r * Math.sin(theta), y, r * Math.cos(theta)];
         seats.push({
           blockId: block.id,
-          row,
+          row: rowNumber(block, i),
           number: k + 1,
           position,
-          // Look from the seat back toward the arc center (= toward the stage).
-          facing: yawOf(cx - x, cz - z),
+          // Look from the seat back toward the arc center (the origin).
+          facing: yawOf(-position[0], -position[2]),
         });
       });
     }
