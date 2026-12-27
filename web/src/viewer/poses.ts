@@ -21,13 +21,6 @@ export const EYE_HEIGHT = 1.1;
 /** Extra room around the venue in the framed views (1.1 = 10 % margin). */
 const FRAME_MARGIN = 1.1;
 
-/** Center of the stage's top surface: what every seat looks at. */
-export function stageCenter(venue: VenueConfig): Vec3 {
-  const { position: [x, , z], depth, height } = venue.stage;
-  // The stage extends from its front edge in -z, so its center is depth/2 behind it.
-  return [x, height, z - depth / 2];
-}
-
 /** Half of the vertical and horizontal field of view, in radians. */
 function halfFov(aspect: number): { v: number; h: number } {
   const v = (CAMERA_FOV * Math.PI) / 360;
@@ -44,12 +37,15 @@ function halfFov(aspect: number): { v: number; h: number } {
 export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
   const { min, max } = venueBounds(venue);
   const center: Vec3 = [(min[0] + max[0]) / 2, max[1] / 3, (min[2] + max[2]) / 2];
-  // Look down at ~35° from behind the audience (+z side).
-  const elev = (35 * Math.PI) / 180;
+  // Look down at ~45° from behind the audience (+z side): steep enough to see
+  // over the colonnade at the top into the bowl.
+  const elev = (45 * Math.PI) / 180;
   const dir: Vec3 = [0, Math.sin(elev), Math.cos(elev)]; // center -> camera
   const { v, h } = halfFov(aspect);
   const tanV = Math.tan(v) / FRAME_MARGIN;
   const tanH = Math.tan(h) / FRAME_MARGIN;
+  // Frame the seating bowl and stage; the colonnade behind the last row may be
+  // cut at the bottom edge (fitting it too leaves the bowl small).
   const points = venueOutlinePoints(venue);
 
   // Camera basis: forward = -dir = (0, -sin, -cos), right = +x and
@@ -80,12 +76,26 @@ export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
   };
 }
 
-/** First-person view from a seat: eye above the seat, looking at the stage center. */
+/** Eye height of a standing performer above the stage floor, in meters. */
+export const PERFORMER_HEIGHT = 1.6;
+/** How far behind the stage front edge performers usually stand, in meters. */
+const DOWNSTAGE = 3;
+
+/**
+ * What a seat looks at: a performer's head height, a few meters behind the
+ * stage front edge (downstage center), not the stage floor.
+ */
+export function performerTarget(venue: VenueConfig): Vec3 {
+  const { position: [x, , z], height } = venue.stage;
+  return [x, height + PERFORMER_HEIGHT, z - DOWNSTAGE];
+}
+
+/** First-person view from a seat: eye above the seat, looking at performer height on stage. */
 export function seatPose(seat: Seat, venue: VenueConfig): CameraPose {
   const [x, y, z] = seat.position;
   return {
     position: [x, y + EYE_HEIGHT, z],
-    target: stageCenter(venue),
+    target: performerTarget(venue),
   };
 }
 

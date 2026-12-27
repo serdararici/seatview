@@ -116,14 +116,18 @@ export interface OrchestraPitConfig {
   depth: number;
 }
 
-/** Technical booth: a box standing on the ground. */
+/**
+ * Technical booth: a solid ring segment that replaces the terrace on some grid
+ * rows of a tier, centered on angle 0. Its roof is flat.
+ */
 export interface BoothConfig {
-  /** Center of the booth footprint on the ground, [x, z] in meters. */
-  center: Vec2;
-  /** Size along x, in meters. */
-  width: number;
-  /** Size along z, in meters. */
-  depth: number;
+  /** Tier whose terrace the booth sits in. */
+  tier: string;
+  /** First and last tier grid row (0-based) the booth occupies. */
+  firstRow: number;
+  lastRow: number;
+  /** Half of the booth's angular width, in radians. */
+  halfAngle: number;
   /** Height of the flat roof above the ground, in meters. */
   roofHeight: number;
 }
@@ -151,10 +155,112 @@ export interface VenueConfig {
   blocks: BlockConfig[];
   /** Terraces, walkway, pit, booth. */
   structures: StructuresConfig;
+  /** Colors and other look-only data. */
+  appearance: AppearanceConfig;
+  /** Estimated surroundings: stage set, colonnade, terrain, trees, city. */
+  scenery?: SceneryConfig;
   /** "sample" = placeholder numbers, "verified" = checked on site. */
   dataStatus: DataStatus;
   /** Free-text remarks, e.g. what still has to be verified. */
   notes?: string;
+}
+
+/** Look-only venue data. Colors are CSS hex strings, e.g. "#1f5ad6". */
+export interface AppearanceConfig {
+  seatColor: string;
+}
+
+/**
+ * Hipped stage roof over a trapezoid footprint: front edge (toward the
+ * audience) at frontZ, back edge at backZ; eaves at eaveHeight, a ridge along
+ * x at ridgeHeight, shortened by ridgeInset at each end.
+ */
+export interface StageRoofConfig {
+  frontZ: number;
+  backZ: number;
+  frontWidth: number;
+  backWidth: number;
+  eaveHeight: number;
+  ridgeHeight: number;
+  ridgeInset: number;
+  color: string;
+}
+
+/** Light-carrying truss across the front of the stage. */
+export interface TrussConfig {
+  z: number;
+  height: number;
+  width: number;
+  /** Cross-section of the box truss, in meters. */
+  size: number;
+  /** Number of stage lights hanging from it. */
+  lights: number;
+}
+
+/** LED screen beside the stage. center = [x, y, z] of the panel center. */
+export interface ScreenConfig {
+  center: Vec3;
+  width: number;
+  height: number;
+  /** Rotation around y (radians, from +z toward +x) of the screen's facing. */
+  yaw: number;
+}
+
+/** Stone colonnade with a flat roof behind the last row of a tier. */
+export interface ColonnadeConfig {
+  tier: string;
+  /** Distance behind the tier's back edge where the colonnade starts, in meters. */
+  offset: number;
+  depth: number;
+  height: number;
+  /** Center-to-center spacing of the square piers along the front, in meters. */
+  pierSpacing: number;
+  pierSize: number;
+}
+
+/**
+ * Ground around the venue: a plateau at the top of the back tier (the venue
+ * is built into a hillside) that falls back to the ground level away from it.
+ */
+export interface TerrainConfig {
+  /** Height of the plateau behind the top row, in meters. */
+  plateauHeight: number;
+  /** Outer radius of the paved plateau, in meters. */
+  plateauRadius: number;
+  /** Angular half-width of the hillside, in radians (beyond it the ground is flat). */
+  hillHalfAngle: number;
+  /** Distance over which the hill falls back to the ground, in meters. */
+  falloff: number;
+}
+
+/** A ring sector (around the arc center) filled with scattered instances. */
+export interface ScatterArea {
+  angleMin: number;
+  angleMax: number;
+  radiusMin: number;
+  radiusMax: number;
+  count: number;
+  seed: number;
+}
+
+export interface SceneryConfig {
+  stageRoof: StageRoofConfig;
+  /** Round black roof columns: radius and ground positions [x, z]. */
+  columns: { radius: number; positions: Vec2[] };
+  truss: TrussConfig;
+  /** Stone wall at the back of the stage. */
+  backWall: { z: number; width: number; height: number; thickness: number };
+  screens: ScreenConfig[];
+  /** Stand-in performers on the stage floor for scale, positions [x, z]. */
+  performers: Vec2[];
+  colonnade: ColonnadeConfig;
+  /** Clipped hedge in front of the walkway wall, in meters. */
+  hedge: { depth: number; heightAboveUpper: number };
+  terrain: TerrainConfig;
+  trees: ScatterArea[];
+  city: ScatterArea[];
+  /** Sun direction for the day mode: azimuth from +z toward +x and elevation, radians. */
+  sun: { azimuth: number; elevation: number };
 }
 
 export interface Seat {

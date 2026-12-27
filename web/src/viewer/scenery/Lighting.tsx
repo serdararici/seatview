@@ -1,0 +1,76 @@
+"use client";
+
+// Global light for the two modes. Stage, colonnade and screen lights live with
+// their objects (StageSet, Colonnade).
+// - "evening": dark blue sky light from above, a weak moon, fog toward the
+//   horizon color.
+// - "day": sun from the venue's sun direction with soft shadows, bright sky light.
+
+import { useFrame } from "@react-three/fiber";
+import { useMemo } from "react";
+import * as THREE from "three";
+import type { VenueConfig } from "@/engine/types";
+import { type LightMode, scenePalettes } from "@/theme";
+
+/** Distance of the sun/moon light from the venue center, in meters. */
+const SUN_DISTANCE = 160;
+/** Half size of the shadow camera: covers stage, both tiers and the colonnade. */
+const SHADOW_HALF = 75;
+
+interface Props {
+  venue: VenueConfig;
+  mode: LightMode;
+  /** Shadow map size, 0 = no shadows. */
+  shadowMap: number;
+}
+
+export default function Lighting({ venue, mode, shadowMap }: Props) {
+  const p = scenePalettes[mode];
+  const sunDir = useMemo(() => {
+    const sun = venue.scenery?.sun ?? { azimuth: 0.9, elevation: 0.75 };
+    // Day: from the venue's sun direction. Evening: a moon high behind the stage.
+    const az = mode === "day" ? sun.azimuth : Math.PI + 0.5;
+    const el = mode === "day" ? sun.elevation : 0.9;
+    return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  }, [venue, mode]);
+  const target = useMemo(() => {
+    const o = new THREE.Object3D();
+    o.position.set(0, 0, 22); // middle of the seating
+    return o;
+  }, []);
+
+  // Exposure of the renderer's tone mapping (used when post-processing is off).
+  useFrame(({ gl }) => {
+    gl.toneMappingExposure = p.exposure;
+  });
+
+  const shadows = mode === "day" && shadowMap > 0;
+  const pos = sunDir.clone().multiplyScalar(SUN_DISTANCE).add(target.position);
+
+  return (
+    <>
+      {/* Evening fog starts closer so the distant city sinks into the night haze. */}
+      <fog attach="fog" args={[p.fog, mode === "day" ? 450 : 180, mode === "day" ? 2400 : 1100]} />
+      <hemisphereLight args={[p.hemiSky, p.hemiGround, p.hemiIntensity]} />
+      <primitive object={target} />
+      <directionalLight
+        key={`${mode}-${shadowMap}`}
+        position={pos.toArray()}
+        target={target}
+        color={mode === "day" ? scenePalettes.day.sun : scenePalettes.evening.moon}
+        intensity={mode === "day" ? scenePalettes.day.sunIntensity : scenePalettes.evening.moonIntensity}
+        castShadow={shadows}
+        shadow-mapSize={[shadowMap || 512, shadowMap || 512]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
+        shadow-radius={4}
+        shadow-camera-left={-SHADOW_HALF}
+        shadow-camera-right={SHADOW_HALF}
+        shadow-camera-top={SHADOW_HALF}
+        shadow-camera-bottom={-SHADOW_HALF}
+        shadow-camera-near={20}
+        shadow-camera-far={SUN_DISTANCE * 2}
+      />
+    </>
+  );
+}

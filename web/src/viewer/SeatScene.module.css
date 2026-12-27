@@ -25,6 +25,7 @@
 }
 
 .top > *,
+.controls > *,
 .views > *,
 .bottom > * {
   pointer-events: auto;
@@ -75,6 +76,14 @@
 }
 
 /* --- view buttons, top right --- */
+
+/* View buttons and light buttons side by side; they wrap on narrow screens. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm) var(--space-lg);
+}
 
 .views {
   display: flex;
@@ -171,5 +180,24 @@
 @media (prefers-reduced-motion: reduce) {
   .button {
     transition: none;
+  }
+}
+
+/* Covers a camera jump with a short fade when the user prefers reduced motion
+   (a fade instead of camera movement). Re-keyed on every jump to restart. */
+.cut {
+  position: absolute;
+  inset: 0;
+  background: var(--color-surface-solid);
+  pointer-events: none;
+  animation: cut-fade 320ms ease-out forwards;
+}
+
+@keyframes cut-fade {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
   }
 }

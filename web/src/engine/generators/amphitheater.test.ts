@@ -38,6 +38,7 @@ const fixture: VenueConfig = {
   dataStatus: "sample",
   stage: { width: 10, depth: 6, height: 1, position: [0, 0, 3] },
   structures: { tiers: [] },
+  appearance: { seatColor: "#1f5ad6" },
   blocks: [
     block({ id: "a", centerAngle: -0.25 }),
     block({ id: "b", centerAngle: 0.25, firstRowNumber: 7, rows: 3, seatsPerRow: [3, 5, 4] }),

@@ -1,17 +1,16 @@
 "use client";
 
-// Static venue geometry, built from the plain-number layout in
-// src/engine/layout: ground, apron, orchestra pit, stage, terraces with aisle
-// stairs, walkway with its low wall, and the technical booth.
-// Layout only: plain theme colors, no textures, roof or trees yet.
+// Built venue geometry from the plain-number layout in src/engine/layout:
+// ground inside the bowl, apron, orchestra pit, stage, terraces with aisle
+// stairs, walkway with wall and hedge, and the technical booth.
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   apronOutline,
-  boothBox,
-  type GroundBox,
+  boothPrism,
+  outerBackRadius,
   pitOutline,
   type SectorPrism,
   stageBox,
@@ -19,80 +18,99 @@ import {
   walkwayParts,
 } from "@/engine/layout/amphitheaterLayout";
 import type { Vec2, VenueConfig } from "@/engine/types";
-import { colors } from "@/theme";
+import { colors, type LightMode, scenePalettes } from "@/theme";
+import { circleOutline, flatShape, mergePrisms, sectorPrism } from "./geometry";
+import { stoneGrainTexture } from "./scenery/textures";
 
-/** Arc segments per radian for the curved terrace edges. */
-const SEGMENTS_PER_RADIAN = 24;
-/** Size of the ground square around the venue, in meters. */
-const GROUND_SIZE = 600;
-/** The ground sits this far below y = 0 so solid bottoms never z-fight with it. */
+/** The ground inside the bowl sits this far below y = 0 so solid bottoms never z-fight with it. */
 const GROUND_Y = -0.01;
+/** Height of the dark glass band on the booth's stage-facing side, in meters. */
+const BOOTH_WINDOW = [1.7, 0.35] as const; // from roof - 1.7 to roof - 0.35
 
-export default function VenueModel({ venue }: { venue: VenueConfig }) {
+export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: LightMode }) {
   const geo = useMemo(() => buildVenueGeometry(venue), [venue]);
+  const grain = useMemo(() => {
+    const t = stoneGrainTexture();
+    t.repeat.set(0.5, 0.5); // top-face UVs are meters: one tile per 2 m
+    return t;
+  }, []);
 
   // Free GPU buffers when the venue changes or the scene unmounts.
   useEffect(() => () => Object.values(geo).forEach((g) => g?.dispose()), [geo]);
+  useEffect(() => () => grain.dispose(), [grain]);
 
   const stage = stageBox(venue);
-  const booth = boothBox(venue);
+  const palette = scenePalettes[mode];
 
   return (
     <group>
-      <mesh geometry={geo.ground}>
-        <meshStandardMaterial color={colors.ground} />
+      <mesh geometry={geo.ground} receiveShadow>
+        <meshStandardMaterial color={palette.paving} roughness={0.95} />
       </mesh>
 
       {geo.apron && (
-        <mesh geometry={geo.apron}>
+        <mesh geometry={geo.apron} receiveShadow>
           {/* Flat on y = 0 just above the ground: polygonOffset keeps it from z-fighting. */}
-          <meshStandardMaterial color={colors.apron} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+          <meshStandardMaterial
+            color={colors.apron}
+            map={grain}
+            roughness={0.9}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
+          />
         </mesh>
       )}
 
       {geo.pit && (
-        <mesh geometry={geo.pit}>
+        <mesh geometry={geo.pit} receiveShadow>
           {/* Walls are seen from inside and outside the pit, so render both sides. */}
-          <meshStandardMaterial color={colors.pit} side={THREE.DoubleSide} />
+          <meshStandardMaterial color={colors.pit} side={THREE.DoubleSide} roughness={1} />
         </mesh>
       )}
 
-      <GroundBoxMesh box={stage} color={colors.stage} />
-      {booth && <GroundBoxMesh box={booth} color={colors.booth} />}
+      {/* Stage: wooden floor on a dark base. */}
+      <mesh position={[(stage.minX + stage.maxX) / 2, stage.height / 2, (stage.minZ + stage.maxZ) / 2]} receiveShadow castShadow>
+        <boxGeometry args={[stage.maxX - stage.minX, stage.height, stage.maxZ - stage.minZ]} />
+        <meshStandardMaterial color={colors.stage} roughness={0.7} />
+      </mesh>
 
       {geo.terrace && (
-        <mesh geometry={geo.terrace}>
-          <meshStandardMaterial color={colors.terrace} />
+        <mesh geometry={geo.terrace} receiveShadow>
+          <meshStandardMaterial color={colors.terrace} map={grain} roughness={0.92} />
         </mesh>
       )}
       {geo.stairs && (
-        <mesh geometry={geo.stairs}>
-          <meshStandardMaterial color={colors.stairs} />
+        <mesh geometry={geo.stairs} receiveShadow>
+          <meshStandardMaterial color={colors.stairs} map={grain} roughness={0.9} />
         </mesh>
       )}
       {geo.walkway && (
-        <mesh geometry={geo.walkway}>
-          <meshStandardMaterial color={colors.walkway} />
+        <mesh geometry={geo.walkway} receiveShadow>
+          <meshStandardMaterial color={colors.walkway} map={grain} roughness={0.92} />
         </mesh>
       )}
       {geo.wall && (
-        <mesh geometry={geo.wall}>
-          <meshStandardMaterial color={colors.wall} />
+        <mesh geometry={geo.wall} receiveShadow castShadow>
+          <meshStandardMaterial color={colors.wall} map={grain} roughness={0.9} />
+        </mesh>
+      )}
+      {geo.hedge && (
+        <mesh geometry={geo.hedge} receiveShadow>
+          <meshStandardMaterial color={colors.hedge} roughness={1} />
+        </mesh>
+      )}
+      {geo.booth && (
+        <mesh geometry={geo.booth} receiveShadow castShadow>
+          <meshStandardMaterial color={colors.booth} roughness={0.85} />
+        </mesh>
+      )}
+      {geo.boothWindow && (
+        <mesh geometry={geo.boothWindow}>
+          <meshStandardMaterial color="#0d1117" roughness={0.15} metalness={0.2} />
         </mesh>
       )}
     </group>
-  );
-}
-
-/** A box standing on the ground (y = 0 .. height). */
-function GroundBoxMesh({ box, color }: { box: GroundBox; color: string }) {
-  const w = box.maxX - box.minX;
-  const d = box.maxZ - box.minZ;
-  return (
-    <mesh position={[(box.minX + box.maxX) / 2, box.height / 2, (box.minZ + box.maxZ) / 2]}>
-      <boxGeometry args={[w, box.height, d]} />
-      <meshStandardMaterial color={color} />
-    </mesh>
   );
 }
 
@@ -103,79 +121,33 @@ function buildVenueGeometry(venue: VenueConfig) {
   const pit = pitOutline(venue);
   const apron = apronOutline(venue);
   const pitDepth = venue.structures.orchestraPit?.depth ?? 0;
+  const booth = boothPrism(venue);
 
   return {
-    ground: flatShape(squareOutline(GROUND_SIZE), pit, GROUND_Y),
+    // Ground inside the bowl, up to where the terrain (with its hillside) starts.
+    // Same 256 segments as the terrain's inner ring, so the edges coincide exactly.
+    ground: flatShape(circleOutline(outerBackRadius(venue), 256), pit, GROUND_Y),
     apron: apron ? flatShape(apron, pit, 0) : null,
     pit: pit ? pitGeometry(pit, pitDepth) : null,
     terrace: byKind("terrace"),
     stairs: byKind("stairs"),
     walkway: byKind("walkway"),
     wall: byKind("wall"),
+    hedge: byKind("hedge"),
+    booth: booth ? sectorPrism(booth) : null,
+    // A thin dark glass band just in front of the booth's stage-facing side.
+    boothWindow: booth
+      ? sectorPrism({
+          r0: booth.r0 - 0.03,
+          r1: booth.r0,
+          a0: booth.a0 + 0.01,
+          a1: booth.a1 - 0.01,
+          bottom: booth.top - BOOTH_WINDOW[0],
+          top: booth.top - BOOTH_WINDOW[1],
+          kind: "booth",
+        })
+      : null,
   };
-}
-
-function mergePrisms(prisms: SectorPrism[]): THREE.BufferGeometry | null {
-  if (prisms.length === 0) return null;
-  const parts = prisms.map(sectorPrism);
-  const merged = mergeGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  return merged;
-}
-
-/**
- * Ring slice between radii r0..r1 and angles a0..a1 (angle from +z toward +x),
- * extruded from y = bottom to y = top.
- */
-function sectorPrism({ r0, r1, a0, a1, bottom, top }: SectorPrism): THREE.BufferGeometry {
-  const steps = Math.max(1, Math.ceil((a1 - a0) * SEGMENTS_PER_RADIAN));
-  const shape = new THREE.Shape();
-  // The shape is drawn in its own XY plane with (X, Y) = (world x, world z).
-  for (let i = 0; i <= steps; i++) {
-    const a = a0 + ((a1 - a0) * i) / steps;
-    const p: [number, number] = [r1 * Math.sin(a), r1 * Math.cos(a)];
-    if (i === 0) shape.moveTo(...p);
-    else shape.lineTo(...p);
-  }
-  for (let i = steps; i >= 0; i--) {
-    const a = a0 + ((a1 - a0) * i) / steps;
-    shape.lineTo(r0 * Math.sin(a), r0 * Math.cos(a));
-  }
-  const height = top - bottom;
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-  // Rotating +90° about X maps shape (X, Y, Z) to world (X, -Z, Y): the shape's
-  // Y becomes world z (as intended) and the extrusion (0..height along Z) points
-  // down to -height. Shift it up so the prism spans y = bottom..top.
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, top, 0);
-  return geo;
-}
-
-function squareOutline(size: number): Vec2[] {
-  const h = size / 2;
-  return [
-    [-h, -h],
-    [h, -h],
-    [h, h],
-    [-h, h],
-  ];
-}
-
-/** Shape points in its XY plane: (X, Y) = (x, -z), so that rotateX(-90°) maps Y to world z. */
-function toShapePoints(outline: Vec2[]): THREE.Vector2[] {
-  return outline.map(([x, z]) => new THREE.Vector2(x, -z));
-}
-
-/** Horizontal polygon at height y with an optional hole, facing up. */
-function flatShape(outline: Vec2[], hole: Vec2[] | null, y: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape(toShapePoints(outline));
-  if (hole) shape.holes.push(new THREE.Path(toShapePoints(hole)));
-  const geo = new THREE.ShapeGeometry(shape, 8);
-  // rotateX(-90°) maps (X, Y, 0) to (X, 0, -Y) = (x, 0, z) and the +Z face
-  // normal to +y, so the surface faces up.
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, y, 0);
-  return geo;
 }
 
 /** Pit floor at -depth plus the walls around the outline from -depth up to 0. */
@@ -193,10 +165,10 @@ function pitGeometry(outline: Vec2[], depth: number): THREE.BufferGeometry {
   const walls = new THREE.BufferGeometry();
   walls.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   walls.computeVertexNormals();
-  // mergeGeometries needs matching attributes: give the walls dummy uvs and drop
-  // nothing else (ShapeGeometry has position, normal, uv).
+  // mergeGeometries needs matching attributes: give the walls dummy uvs
+  // (ShapeGeometry has position, normal, uv).
   walls.setAttribute("uv", new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
-  const merged = mergeGeometries([floor.toNonIndexed(), walls]);
+  const merged = mergeGeometries([floor.toNonIndexed(), walls])!;
   floor.dispose();
   walls.dispose();
   return merged;

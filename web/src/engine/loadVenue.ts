@@ -6,7 +6,10 @@ import path from "node:path";
 import { rowRadius, seatsInRow } from "./generators/amphitheater";
 import { tierRowCount } from "./layout/amphitheaterLayout";
 import type {
+  AppearanceConfig,
   BlockConfig,
+  ScatterArea,
+  SceneryConfig,
   StageConfig,
   StructuresConfig,
   TierConfig,
@@ -89,8 +92,10 @@ export function parseVenue(raw: unknown, label = "venue"): VenueConfig {
     stage: parseStage(v.stage, `${label}.stage`),
     blocks,
     structures,
+    appearance: parseAppearance(v.appearance, `${label}.appearance`),
     dataStatus,
   };
+  if (v.scenery !== undefined) venue.scenery = parseScenery(v.scenery, `${label}.scenery`, structures);
   if (v.notes !== undefined) venue.notes = str(v.notes, `${label}.notes`);
   return venue;
 }
@@ -169,13 +174,134 @@ function parseStructures(raw: unknown, label: string): StructuresConfig {
   if (s.booth !== undefined) {
     const b = asObject(s.booth, `${label}.booth`);
     structures.booth = {
-      center: vec2(b.center, `${label}.booth.center`),
-      width: positive(b.width, `${label}.booth.width`),
-      depth: positive(b.depth, `${label}.booth.depth`),
+      tier: tierRef(b.tier, tiers, `${label}.booth.tier`),
+      firstRow: nonNegativeInt(b.firstRow, `${label}.booth.firstRow`),
+      lastRow: nonNegativeInt(b.lastRow, `${label}.booth.lastRow`),
+      halfAngle: positive(b.halfAngle, `${label}.booth.halfAngle`),
       roofHeight: positive(b.roofHeight, `${label}.booth.roofHeight`),
     };
+    if (structures.booth.lastRow < structures.booth.firstRow) {
+      throw new Error(`${label}.booth.lastRow must not be before firstRow.`);
+    }
   }
   return structures;
+}
+
+/** Bright blue plastic shells: the default when a venue gives no seat color. */
+export const DEFAULT_SEAT_COLOR = "#1f5ad6";
+
+function parseAppearance(raw: unknown, label: string): AppearanceConfig {
+  if (raw === undefined) return { seatColor: DEFAULT_SEAT_COLOR };
+  const a = asObject(raw, label);
+  return { seatColor: a.seatColor === undefined ? DEFAULT_SEAT_COLOR : hexColor(a.seatColor, `${label}.seatColor`) };
+}
+
+function parseScenery(raw: unknown, label: string, structures: StructuresConfig): SceneryConfig {
+  const s = asObject(raw, label);
+  const roof = asObject(s.stageRoof, `${label}.stageRoof`);
+  const cols = asObject(s.columns, `${label}.columns`);
+  const truss = asObject(s.truss, `${label}.truss`);
+  const wall = asObject(s.backWall, `${label}.backWall`);
+  const col = asObject(s.colonnade, `${label}.colonnade`);
+  const hedge = asObject(s.hedge, `${label}.hedge`);
+  const terrain = asObject(s.terrain, `${label}.terrain`);
+  const sun = asObject(s.sun, `${label}.sun`);
+  const scenery: SceneryConfig = {
+    stageRoof: {
+      frontZ: finite(roof.frontZ, `${label}.stageRoof.frontZ`),
+      backZ: finite(roof.backZ, `${label}.stageRoof.backZ`),
+      frontWidth: positive(roof.frontWidth, `${label}.stageRoof.frontWidth`),
+      backWidth: positive(roof.backWidth, `${label}.stageRoof.backWidth`),
+      eaveHeight: positive(roof.eaveHeight, `${label}.stageRoof.eaveHeight`),
+      ridgeHeight: positive(roof.ridgeHeight, `${label}.stageRoof.ridgeHeight`),
+      ridgeInset: nonNegative(roof.ridgeInset, `${label}.stageRoof.ridgeInset`),
+      color: hexColor(roof.color, `${label}.stageRoof.color`),
+    },
+    columns: {
+      radius: positive(cols.radius, `${label}.columns.radius`),
+      positions: list(cols.positions, `${label}.columns.positions`, vec2),
+    },
+    truss: {
+      z: finite(truss.z, `${label}.truss.z`),
+      height: positive(truss.height, `${label}.truss.height`),
+      width: positive(truss.width, `${label}.truss.width`),
+      size: positive(truss.size, `${label}.truss.size`),
+      lights: nonNegativeInt(truss.lights, `${label}.truss.lights`),
+    },
+    backWall: {
+      z: finite(wall.z, `${label}.backWall.z`),
+      width: positive(wall.width, `${label}.backWall.width`),
+      height: positive(wall.height, `${label}.backWall.height`),
+      thickness: positive(wall.thickness, `${label}.backWall.thickness`),
+    },
+    screens: list(s.screens, `${label}.screens`, (x, l) => {
+      const o = asObject(x, l);
+      return {
+        center: vec3(o.center, `${l}.center`),
+        width: positive(o.width, `${l}.width`),
+        height: positive(o.height, `${l}.height`),
+        yaw: finite(o.yaw, `${l}.yaw`),
+      };
+    }),
+    performers: list(s.performers, `${label}.performers`, vec2),
+    colonnade: {
+      tier: tierRef(col.tier, structures.tiers, `${label}.colonnade.tier`),
+      offset: nonNegative(col.offset, `${label}.colonnade.offset`),
+      depth: positive(col.depth, `${label}.colonnade.depth`),
+      height: positive(col.height, `${label}.colonnade.height`),
+      pierSpacing: positive(col.pierSpacing, `${label}.colonnade.pierSpacing`),
+      pierSize: positive(col.pierSize, `${label}.colonnade.pierSize`),
+    },
+    hedge: {
+      depth: positive(hedge.depth, `${label}.hedge.depth`),
+      heightAboveUpper: finite(hedge.heightAboveUpper, `${label}.hedge.heightAboveUpper`),
+    },
+    terrain: {
+      plateauHeight: nonNegative(terrain.plateauHeight, `${label}.terrain.plateauHeight`),
+      plateauRadius: positive(terrain.plateauRadius, `${label}.terrain.plateauRadius`),
+      hillHalfAngle: positive(terrain.hillHalfAngle, `${label}.terrain.hillHalfAngle`),
+      falloff: positive(terrain.falloff, `${label}.terrain.falloff`),
+    },
+    trees: list(s.trees, `${label}.trees`, scatterArea),
+    city: list(s.city, `${label}.city`, scatterArea),
+    sun: {
+      azimuth: finite(sun.azimuth, `${label}.sun.azimuth`),
+      elevation: positive(sun.elevation, `${label}.sun.elevation`),
+    },
+  };
+  return scenery;
+}
+
+function scatterArea(raw: unknown, label: string): ScatterArea {
+  const a = asObject(raw, label);
+  const area: ScatterArea = {
+    angleMin: finite(a.angleMin, `${label}.angleMin`),
+    angleMax: finite(a.angleMax, `${label}.angleMax`),
+    radiusMin: positive(a.radiusMin, `${label}.radiusMin`),
+    radiusMax: positive(a.radiusMax, `${label}.radiusMax`),
+    count: nonNegativeInt(a.count, `${label}.count`),
+    seed: nonNegativeInt(a.seed, `${label}.seed`),
+  };
+  if (area.angleMax <= area.angleMin || area.radiusMax <= area.radiusMin) {
+    throw new Error(`${label}: angleMax/radiusMax must be greater than angleMin/radiusMin.`);
+  }
+  return area;
+}
+
+function list<T>(x: unknown, label: string, item: (v: unknown, label: string) => T): T[] {
+  if (!Array.isArray(x)) throw new Error(`${label} must be an array.`);
+  return x.map((v, i) => item(v, `${label}[${i}]`));
+}
+
+function hexColor(x: unknown, label: string): string {
+  if (typeof x !== "string" || !/^#[0-9a-fA-F]{6}$/.test(x)) throw new Error(`${label} must be a color like "#1f5ad6".`);
+  return x;
+}
+
+function nonNegativeInt(x: unknown, label: string): number {
+  const n = nonNegative(x, label);
+  if (!Number.isInteger(n)) throw new Error(`${label} must be a whole number.`);
+  return n;
 }
 
 function parseTier(raw: unknown, label: string): TierConfig {

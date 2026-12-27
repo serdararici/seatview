@@ -18,12 +18,20 @@ export const colors = {
   wall: "#8c8271", // low wall in front of the upper tier
   apron: "#9a948a", // flat concrete in front of the first row
   pit: "#3a3631", // orchestra pit floor and walls
-  booth: "#4b4f57", // technical booth
-  stage: "#6e4e37", // wooden stage floor
+  booth: "#bdb7ad", // technical booth (light rendered walls and roof)
+  stage: "#2b2826", // black-painted stage floor
   stageEdge: "#4a3424",
-  seat: "#5b6b8c", // unselected seats
-  seatHover: "#8d9cc0",
+  seatHover: "#9cc4ff", // light blue: reads as "this one" on the blue shells
   seatSelected: "#f2b544", // = accent
+  contactShadow: "#0b0a09", // soft shadow under each seat
+  hedge: "#2f4a2a", // clipped hedge along the walkway
+  endBlock: "#e4ddd0", // painted stone blocks at the aisle ends
+  rowNumber: "#b3261e", // painted row numbers on the end blocks
+  column: "#141414", // black round roof columns and truss
+  backWall: "#c4bdb0", // grey-beige stone at the back of the stage
+  colonnade: "#ddd5c6", // light stone colonnade behind the last row
+  performer: "#3a3a40", // stand-in figures on stage (clothes)
+  performerHead: "#b08a6e", // stand-in figures (head)
 
   // UI
   surface: "rgba(20, 27, 48, 0.86)", // overlay panels over the 3D canvas
@@ -61,8 +69,60 @@ export const radius = {
 /** Minimum touch target size in px (WCAG / platform guidance). */
 export const touchTarget = 44;
 
-/** Duration of camera moves in seconds (0 when the user prefers reduced motion). */
-export const cameraMoveSeconds = 1.2;
+/**
+ * Scene palettes for the two light modes. 3D code only: these are not exposed
+ * as CSS variables. Hex strings, linear intensities are plain numbers.
+ */
+export const scenePalettes = {
+  evening: {
+    skyTop: "#050914",
+    skyHorizon: "#1d2b52",
+    horizonGlow: "#5a3d6b", // last light and city glow near the horizon
+    fog: "#121a33",
+    hemiSky: "#5d74b8",
+    hemiGround: "#2a2520",
+    hemiIntensity: 0.8,
+    moon: "#9fb4ff",
+    moonIntensity: 0.45,
+    grass: "#1f2a1c",
+    paving: "#6d665c",
+    road: "#2c2c2e",
+    tree: "#24361f",
+    treeTrunk: "#2c2219",
+    facade: "#2a2e38",
+    window: "#ffcf8a", // warm lit windows
+    windowLitShare: 0.22,
+    lamp: "#ffc27a",
+    stageLights: ["#ff3fb4", "#3f7bff", "#ffb347", "#9d4dff"],
+    screen: 1.6, // emissive strength of the LED screens
+    exposure: 1.2, // lifts the dark seats without washing out the night
+  },
+  day: {
+    skyTop: "#3f7fd6",
+    skyHorizon: "#bcd6ef",
+    horizonGlow: "#f3efe2",
+    fog: "#c6d8ea",
+    hemiSky: "#cfe3ff",
+    hemiGround: "#6b6152",
+    hemiIntensity: 0.9,
+    sun: "#fff4e0",
+    sunIntensity: 2.6,
+    grass: "#4f7a3a",
+    paving: "#bdb4a5",
+    road: "#5d5c5a",
+    tree: "#3f6b2e",
+    treeTrunk: "#5a4632",
+    facade: "#c9c4ba",
+    window: "#3c4a5c",
+    windowLitShare: 0,
+    lamp: "#fff1d6",
+    stageLights: ["#ffffff"],
+    screen: 0.9,
+    exposure: 1.0,
+  },
+} as const;
+
+export type LightMode = keyof typeof scenePalettes;
 
 /** CSS custom properties for all tokens, e.g. { "--color-accent": "#f2b544" }. */
 export function cssVariables(): Record<string, string> {
