@@ -1,28 +1,46 @@
 // Single source of truth for colors, fonts and spacing (see CLAUDE.md).
 //
-// Direction: an open-air amphitheater at dusk. Evening-sky indigo for the
-// background and UI surfaces, warm limestone for the terraces, and one bold
-// accent: stage-light amber, used only for the selected seat and focus/active
-// states so it always means "this is you / this is active".
+// Direction, taken from the venue itself: limestone-white seating steps, the
+// deep green of the pines around the stage, the pale green of the stage roof,
+// and the red paint of the row numbers on the aisle blocks — the only accent.
+// The painted numerals (stencil face) are the signature element.
 //
 // 3D code reads the hex values directly; CSS reads them as custom properties
 // produced by `cssVariables()` (applied on <html> in the root layout).
+//
+// Contrast (WCAG 2.x): ink on limestone 15:1, muted on limestone 6.0:1,
+// red ink on limestone 5.2:1, white on red ink 5.7:1, limestone on pine 15:1.
+// `paint` (#E0342B) is 4.1:1 on limestone: only for large numerals (≥ 24 px)
+// and decoration, never for body text.
 
 export const colors = {
-  // Scene
-  sky: "#1b2440", // canvas background / fog
-  ground: "#27302a", // park ground around the venue
+  // --- UI ---
+  limestone: "#F4F5F1", // page background, panels over the 3D scene
+  stone: "#E6EAE3", // secondary surfaces, hover
+  line: "#C6CFC5", // borders and dividers (not for text)
+  ink: "#10231C", // deep pine green: text, primary dark surfaces
+  pine: "#1B3A2E", // lighter pine for dark panels and pressed states
+  muted: "#4F6158", // secondary text (6.0:1 on limestone)
+  roof: "#A9C7A4", // pale roof green: support color, never for text on limestone
+  paint: "#E0342B", // painted row-number red: large numerals only
+  redInk: "#C42B23", // red for small text and the main button (5.2:1)
+  onRed: "#FFFFFF",
+  onInk: "#F4F5F1",
+
+  // --- Scene: built venue ---
+  ground: "#27302a", // park ground around the venue (fallback)
   terrace: "#b9ae9a", // stone seating steps
   stairs: "#d6ccb8", // aisle stairs: a lighter stone so aisles read from afar
   walkway: "#a59a86", // walkway between the tiers
   wall: "#8c8271", // low wall in front of the upper tier
   apron: "#9a948a", // flat concrete in front of the first row
   pit: "#3a3631", // orchestra pit floor and walls
-  booth: "#bdb7ad", // technical booth (light rendered walls and roof)
+  booth: "#cfc9be", // technical booth (light rendered walls and roof)
+  boothOpening: "#15191d", // dark front opening of the booth
+  boothDesk: "#3b3f44", // desks inside the booth
   stage: "#2b2826", // black-painted stage floor
-  stageEdge: "#4a3424",
   seatHover: "#9cc4ff", // light blue: reads as "this one" on the blue shells
-  seatSelected: "#f2b544", // = accent
+  seatSelected: "#E0342B", // = paint: the chosen seat wears the row-number red
   contactShadow: "#0b0a09", // soft shadow under each seat
   hedge: "#2f4a2a", // clipped hedge along the walkway
   endBlock: "#e4ddd0", // painted stone blocks at the aisle ends
@@ -30,24 +48,20 @@ export const colors = {
   column: "#141414", // black round roof columns and truss
   backWall: "#c4bdb0", // grey-beige stone at the back of the stage
   colonnade: "#ddd5c6", // light stone colonnade behind the last row
+  pavingJoint: "#3d3a35", // joints between paving slabs (drawn semi-transparent)
   performer: "#3a3a40", // stand-in figures on stage (clothes)
   performerHead: "#b08a6e", // stand-in figures (head)
-
-  // UI
-  surface: "rgba(20, 27, 48, 0.86)", // overlay panels over the 3D canvas
-  surfaceSolid: "#141b30",
-  border: "rgba(169, 177, 199, 0.28)",
-  text: "#eef0f6", // ~15:1 on surfaceSolid
-  textMuted: "#a9b1c7", // ~8:1 on surfaceSolid
-  accent: "#f2b544", // stage-light amber
-  onAccent: "#1b2440",
 } as const;
 
 export const fonts = {
-  // Loaded with next/font in app/layout.tsx, exposed as CSS variables.
-  body: "var(--font-geist-sans), system-ui, sans-serif",
-  // Condensed face for the ticket-like seat label.
-  ticket: "var(--font-barlow-condensed), var(--font-geist-sans), sans-serif",
+  // Loaded with next/font in app/layout.tsx, exposed as CSS variables. All
+  // three include the latin-ext subset (ç ğ ı İ ö ş ü).
+  /** Headings: tall condensed grotesk. */
+  display: "var(--font-big-shoulders), 'Arial Narrow', sans-serif",
+  /** Signature numerals (row, seat, steps): stencil cut, like the painted numbers. */
+  numeral: "var(--font-big-shoulders-stencil), var(--font-big-shoulders), sans-serif",
+  /** Body and controls. */
+  body: "var(--font-instrument-sans), system-ui, sans-serif",
 } as const;
 
 /** Spacing scale in px (4 px grid). */
@@ -58,12 +72,14 @@ export const spacing = {
   lg: 16,
   xl: 24,
   xxl: 32,
+  xxxl: 56,
+  huge: 96,
 } as const;
 
+/** Corner radii: small for controls, none for large surfaces (cut stone). */
 export const radius = {
-  sm: 6,
-  md: 10,
-  pill: 999,
+  sm: 4,
+  md: 8,
 } as const;
 
 /** Minimum touch target size in px (WCAG / platform guidance). */
@@ -79,16 +95,16 @@ export const scenePalettes = {
     skyHorizon: "#1d2b52",
     horizonGlow: "#5a3d6b", // last light and city glow near the horizon
     fog: "#121a33",
-    hemiSky: "#5d74b8",
-    hemiGround: "#2a2520",
-    hemiIntensity: 0.8,
-    moon: "#9fb4ff",
-    moonIntensity: 0.45,
+    hemiSky: "#8396d4",
+    hemiGround: "#3b342c",
+    hemiIntensity: 1.5,
+    moon: "#b4c3ff", // cool key light from behind the audience (keeps seat color readable)
+    moonIntensity: 1.1,
     grass: "#1f2a1c",
     paving: "#6d665c",
     road: "#2c2c2e",
-    tree: "#24361f",
-    treeTrunk: "#2c2219",
+    tree: "#3a5a33",
+    treeTrunk: "#3a2e22",
     facade: "#2a2e38",
     window: "#ffcf8a", // warm lit windows
     windowLitShare: 0.22,

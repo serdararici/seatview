@@ -30,8 +30,8 @@ function getVenueOr404(slug: string): VenueConfig {
 export async function generateMetadata({ params }: PageProps<"/venue/[slug]">): Promise<Metadata> {
   const venue = getVenueOr404((await params).slug);
   return {
-    title: `${venue.name} – seat view · seatview`,
-    description: `Estimated view from every seat at ${venue.name}, ${venue.city}.`,
+    title: `${venue.name}: koltuğundan sahne – seatview`,
+    description: `${venue.name} (${venue.city}): her koltuktan sahnenin tahmini görünümü.`,
   };
 }
 

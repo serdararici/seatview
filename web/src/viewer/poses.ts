@@ -3,7 +3,8 @@
 // but cameras aim at the stage, which is placed independently of it.
 
 import { venueBounds, venueOutlinePoints } from "@/engine/layout/amphitheaterLayout";
-import type { Seat, Vec3, VenueConfig } from "@/engine/types";
+import { rowFloorHeight, rowRadius } from "@/engine/generators/amphitheater";
+import type { BlockConfig, Seat, Vec3, VenueConfig } from "@/engine/types";
 
 export interface CameraPose {
   /** Camera position. */
@@ -17,6 +18,9 @@ export const CAMERA_FOV = 60;
 
 /** Seated eye height above the row floor, in meters. */
 export const EYE_HEIGHT = 1.1;
+
+/** Extra horizontal reach on portrait screens (1.7 = the outer ends of the stands may crop). */
+const PORTRAIT_CROP = 1.7;
 
 /** Extra room around the venue in the framed views (1.1 = 10 % margin). */
 const FRAME_MARGIN = 1.1;
@@ -37,13 +41,18 @@ function halfFov(aspect: number): { v: number; h: number } {
 export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
   const { min, max } = venueBounds(venue);
   const center: Vec3 = [(min[0] + max[0]) / 2, max[1] / 3, (min[2] + max[2]) / 2];
-  // Look down at ~45° from behind the audience (+z side): steep enough to see
-  // over the colonnade at the top into the bowl.
-  const elev = (45 * Math.PI) / 180;
+  // Look down at ~55° from behind the audience (+z side): steep enough that
+  // the colonnade and road behind the top row stay a thin band at the bottom
+  // and the stands and stage fill the frame.
+  const elev = (55 * Math.PI) / 180;
   const dir: Vec3 = [0, Math.sin(elev), Math.cos(elev)]; // center -> camera
   const { v, h } = halfFov(aspect);
   const tanV = Math.tan(v) / FRAME_MARGIN;
-  const tanH = Math.tan(h) / FRAME_MARGIN;
+  // On portrait screens the full width of the bowl would leave it a thin band:
+  // let the outer ends of the stands crop at the sides instead (the user can
+  // drag to look around).
+  const portraitCrop = aspect < 1 ? PORTRAIT_CROP : 1;
+  const tanH = (Math.tan(h) * portraitCrop) / FRAME_MARGIN;
   // Frame the seating bowl and stage; the colonnade behind the last row may be
   // cut at the bottom edge (fitting it too leaves the bowl small).
   const points = venueOutlinePoints(venue);
@@ -73,6 +82,26 @@ export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
   return {
     position: [center[0], center[1] + hi * dir[1], center[2] + hi * dir[2]],
     target: center,
+  };
+}
+
+/** Height of the block camera above the block's last row, in meters. */
+const BLOCK_UP = 12;
+
+/**
+ * Closer view of one block: from above its own back rows, looking down across
+ * its rows toward the stage (the rows read the same way as from a seat, the
+ * stage beyond them). The camera stays inside the block's radius range, so
+ * nothing behind the block (walkway, colonnade) fills the foreground.
+ */
+export function blockPose(block: BlockConfig): CameraPose {
+  const last = block.rows - 1;
+  const a = block.centerAngle;
+  const rCam = rowRadius(block, last) - 1;
+  const rTarget = rowRadius(block, 0) - 3; // just in front of the first row
+  return {
+    position: [rCam * Math.sin(a), rowFloorHeight(block, last) + BLOCK_UP, rCam * Math.cos(a)],
+    target: [rTarget * Math.sin(a), rowFloorHeight(block, 0), rTarget * Math.cos(a)],
   };
 }
 

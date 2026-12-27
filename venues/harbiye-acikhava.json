@@ -1,7 +1,7 @@
 {
   "id": "harbiye-acikhava",
   "name": "Harbiye Açıkhava Tiyatrosu",
-  "city": "Istanbul",
+  "city": "İstanbul",
   "type": "amphitheater",
   "dataStatus": "sample",
   "notes": "SAMPLE DATA, nothing measured on site. Units: meters and radians. Origin = arc center of both tiers; the stage front edge is at z = +6. FROM THE BILETIX PLAN: block letters, row numbers (C Sağ / C Sol start at row 10), seats in the first and last row of each block. Rows in between are interpolated linearly with round-half-to-even, which gives 4,393 seats (published capacity 3,972; Protokol is probably removable floor seating). MEASURED ON PHOTOS (aerial-top-down mostly, about +-10%, scaled from an assumed 0.48 m seat spacing): block center angles, first-row radii, row depths, booth size and position (rows 13-20 of the lower tier, about 7.5 m wide; lowered so it does not hide the stage from the upper tier, as in view-upper-center-aisle.png). GUESSES: row rises (0.35 lower, 0.40 upper), lower tier base height 0.35, walkway height 7.70, wall and upper tier heights, stage width/depth/height, orchestra pit radius and depth, booth roof height, the Loca Önü row split, stair widths and side margins. SCENERY (everything under \"scenery\") is an ESTIMATE from the photos, kept as data and not measured: stage roof shape and size, column positions, truss, back wall, LED screen positions, performer stand-ins, colonnade, hedge, hillside plateau, tree and city areas, sun direction.",

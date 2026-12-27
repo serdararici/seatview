@@ -1,31 +1,40 @@
 import type { Metadata } from "next";
+import { Big_Shoulders, Big_Shoulders_Stencil, Instrument_Sans } from "next/font/google";
 import type { CSSProperties } from "react";
-import { Barlow_Condensed, Geist } from "next/font/google";
 import { cssVariables } from "@/theme";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// All faces include latin-ext for Turkish (ç ğ ı İ ö ş ü). See theme fonts.
+const bigShoulders = Big_Shoulders({
+  variable: "--font-big-shoulders",
   subsets: ["latin", "latin-ext"],
+  weight: "variable",
 });
 
-// Condensed face for the ticket-style seat label (see theme fonts.ticket).
-const barlowCondensed = Barlow_Condensed({
-  variable: "--font-barlow-condensed",
+const bigShouldersStencil = Big_Shoulders_Stencil({
+  variable: "--font-big-shoulders-stencil",
   subsets: ["latin", "latin-ext"],
-  weight: ["500", "600"],
+  weight: ["700", "800"],
+});
+
+const instrumentSans = Instrument_Sans({
+  variable: "--font-instrument-sans",
+  subsets: ["latin", "latin-ext"],
+  weight: "variable",
 });
 
 export const metadata: Metadata = {
-  title: "seatview",
-  description: "Approximate view from your seat before you buy the ticket.",
+  title: "seatview – koltuğundan sahneyi gör",
+  description: "Bileti almadan önce seçtiğin koltuktan sahnenin nasıl görüneceğini tahmini bir 3B görüntüyle gör.",
+  // Not public yet: keep search engines out until the data is verified.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
-      className={`${geistSans.variable} ${barlowCondensed.variable}`}
+      lang="tr"
+      className={`${bigShoulders.variable} ${bigShouldersStencil.variable} ${instrumentSans.variable}`}
       // Theme tokens as CSS custom properties; single source: src/theme.
       style={cssVariables() as CSSProperties}
     >

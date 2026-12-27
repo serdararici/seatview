@@ -64,6 +64,19 @@ export function stoneGrainTexture(): THREE.CanvasTexture {
   return toTexture(c);
 }
 
+/**
+ * Paving joints: a thin dark line along two edges of a transparent tile, used
+ * as an alpha map so a tiled surface reads as slabs. One tile = one slab.
+ */
+export function pavingJointsTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(128, 128);
+  g.clearRect(0, 0, 128, 128);
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, 128, 3);
+  g.fillRect(0, 0, 3, 128);
+  return toTexture(c, true, false);
+}
+
 /** Pale ribbed metal sheet for the stage roof: vertical ribs, near-white multiplier. */
 export function roofRibTexture(): THREE.CanvasTexture {
   const [c, g] = canvas(128, 16);

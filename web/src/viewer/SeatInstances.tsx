@@ -30,9 +30,14 @@ interface Props {
   onSelect: (index: number) => void;
   /** Arc segments of the seat back (lower on weak devices). */
   detail: number;
+  /** When set, seats of other blocks are dimmed so this block stands out. */
+  focusBlock: string | null;
 }
 
-export default function SeatInstances({ seats, seatColor, selected, onSelect, detail }: Props) {
+/** Brightness of seats outside the focused block. */
+const DIMMED = 0.45;
+
+export default function SeatInstances({ seats, seatColor, selected, onSelect, detail, focusBlock }: Props) {
   const shells = useRef<THREE.InstancedMesh>(null);
   const shadows = useRef<THREE.InstancedMesh>(null);
   const hits = useRef<THREE.InstancedMesh>(null);
@@ -48,11 +53,12 @@ export default function SeatInstances({ seats, seatColor, selected, onSelect, de
   // variation, so a block does not look like one flat sheet of plastic.
   const baseColors = useMemo(() => {
     const base = new THREE.Color(seatColor);
-    return seats.map((_, i) => {
+    return seats.map((s, i) => {
       const jitter = 0.93 + 0.1 * fract(Math.sin(i * 12.9898) * 43758.5453);
-      return base.clone().multiplyScalar(jitter);
+      const dim = focusBlock !== null && s.blockId !== focusBlock ? DIMMED : 1;
+      return base.clone().multiplyScalar(jitter * dim);
     });
-  }, [seats, seatColor]);
+  }, [seats, seatColor, focusBlock]);
 
   // Transforms: written once per seat list.
   useLayoutEffect(() => {
@@ -80,15 +86,22 @@ export default function SeatInstances({ seats, seatColor, selected, onSelect, de
     }
   }, [seats]);
 
-  // Full repaint only when the seat list or base color changes.
+  // Full repaint when the seat list, base color or focused block changes. The
+  // whole buffer must be uploaded: pending single-seat update ranges would
+  // otherwise limit the upload to those few seats, so they are cleared.
   useLayoutEffect(() => {
     const m = shells.current;
     if (!m) return;
-    baseColors.forEach((c, i) => m.setColorAt(i, c));
-    painted.current = { hovered: null, selected: null };
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    repaint();
-    // repaint reads refs only.
+    const want = { hovered: hovered.current, selected };
+    baseColors.forEach((c, i) => {
+      m.setColorAt(i, i === want.selected ? SELECTED_COLOR : i === want.hovered ? HOVER_COLOR : c);
+    });
+    if (m.instanceColor) {
+      m.instanceColor.clearUpdateRanges();
+      m.instanceColor.needsUpdate = true;
+    }
+    painted.current = want;
+    // selected is applied here too; its own effect handles later changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseColors]);
 

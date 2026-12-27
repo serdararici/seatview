@@ -63,9 +63,11 @@ export default function EndBlocks({ venue }: { venue: VenueConfig }) {
       o.quaternion.setFromAxisAngle(up, b.angle);
       o.updateMatrix();
       boxes.setMatrixAt(i, o.matrix);
-      // Decal flat on top, text reading upward from the stage side (local +y → +r).
+      // Decal flat on top. The text's up direction points toward the stage
+      // (local +y → −r), so it reads correctly for someone in the aisle looking
+      // down toward the stage, as in the photos.
       o.position.y = b.y + height + 0.002;
-      qy.setFromAxisAngle(up, b.angle + Math.PI);
+      qy.setFromAxisAngle(up, b.angle);
       o.quaternion.copy(qy).multiply(qx);
       o.updateMatrix();
       decals.setMatrixAt(i, o.matrix);

@@ -131,6 +131,27 @@ function buildColonnade(venue: VenueConfig): Colonnade | null {
   return { r0, r1, a0: extent[0], a1: extent[1], base, roofBottom, roofTop: roofBottom + COLONNADE_ROOF, piers, lamps };
 }
 
+/** Spacing of the street lamps along the road behind the plateau, in meters. */
+const LAMP_SPACING = 14;
+
+/**
+ * Street lamps along the inner edge of the road that runs behind the paved
+ * plateau (same angular range as the hillside). Ground points [x, y, z].
+ */
+export function roadLamps(venue: VenueConfig): [number, number, number][] {
+  const t = venue.scenery?.terrain;
+  if (!t) return [];
+  const r = t.plateauRadius + 0.8;
+  const span = 2 * t.hillHalfAngle;
+  const n = Math.max(2, Math.floor((span * r) / LAMP_SPACING) + 1);
+  return Array.from({ length: n }, (_, i) => {
+    const a = -t.hillHalfAngle + (span * i) / (n - 1);
+    const x = r * Math.sin(a);
+    const z = r * Math.cos(a);
+    return [x, terrainHeightAt(venue, x, z), z] as [number, number, number];
+  });
+}
+
 /** A scattered instance: position on the ground, size and a random value. */
 export interface ScatterItem {
   x: number;

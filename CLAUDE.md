@@ -58,14 +58,23 @@ Views are estimates and must always be labeled as such in the UI.
 - One source of truth for design tokens: `web/src/theme/` (CSS variables +
   a typed tokens file). Never hard-code colors, fonts or spacing in components,
   so the whole look can be changed in one place later.
-- Starting direction (a draft, not final; the owner may change it): dark warm
-  ground `#121110`, surface `#1C1A18`, line `#2E2A26`, text `#F4EFE8`, muted
-  text `#B8AFA5`, one amber accent `#F0B14A` (dark text `#1A1306` on it).
-  Fonts: Space Grotesk for headings, Inter for body.
+- Direction (taken from Harbiye itself; change only with the owner):
+  limestone base `#F4F5F1` (surfaces `#E6EAE3`, lines `#C6CFC5`), deep pine
+  green ink `#10231C` (dark panels `#1B3A2E`, muted text `#4F6158`), pale roof
+  green `#A9C7A4` as support, and the red of the painted row numbers as the only
+  accent: `#E0342B` for large numerals only, `#C42B23` for small red text and the
+  main button (white on it). No navy, amber, purple gradients or glass panels.
+- Fonts (all with latin-ext for Turkish): Big Shoulders for headings, Big
+  Shoulders Stencil for the signature painted-style row/seat numerals, Instrument
+  Sans for body and controls.
+- Signature element: large red stencil numerals where numbers carry meaning
+  (row and seat, steps). Large surfaces have square corners; controls a small radius.
+- All visible UI text is Turkish (`lang="tr"`); code, comments and identifiers
+  stay English.
 - Quality bar: real `<button>`/`<a>`/`<label>` elements, text contrast >= 4.5:1,
   touch targets >= 44px, works at phone width, no emoji used as icons.
-- Every seat view must be labeled as an estimate ("Estimated view") and show
-  the venue's data status (sample vs verified) when it is not verified.
+- Every seat view must be labeled as an estimate ("Tahmini görünüm") and show
+  the venue's data status ("Örnek veri") when it is not verified.
 
 ## Notes
 - Planning notes live outside this repo in `../notes/`; do not move them here.

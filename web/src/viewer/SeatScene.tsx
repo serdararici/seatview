@@ -1,25 +1,30 @@
 "use client";
 
-// Full-screen venue scene: venue geometry, surroundings, seats, lights and the
-// camera rig, plus the HTML overlay (venue name, view and light buttons,
-// selected-seat ticket) on top.
+// Full-screen venue scene and its overlay. Flow: venue (overview) → block
+// (closer view, other blocks dimmed) → seat (first-person view and seat card).
+// The overlay: a top bar with breadcrumb and the light toggle, a short hint,
+// and the seat card (a bottom sheet on phones that never covers the stage).
 
 import { PerformanceMonitor } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, ToneMapping } from "@react-three/postprocessing";
+import Link from "next/link";
 import { ToneMappingMode } from "postprocessing";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type * as THREE from "three";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
-import type { Seat, VenueConfig } from "@/engine/types";
+import { seatViewInfo } from "@/engine/seatInfo";
+import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
 import CameraRig from "./CameraRig";
 import DebugProbe from "./DebugProbe";
 import EndBlocks from "./EndBlocks";
-import { CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
+import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
 import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
 import City from "./scenery/City";
 import Colonnade from "./scenery/Colonnade";
 import Lighting from "./scenery/Lighting";
+import Plateau from "./scenery/Plateau";
 import Sky from "./scenery/Sky";
 import StageSet from "./scenery/StageSet";
 import Terrain from "./scenery/Terrain";
@@ -28,7 +33,11 @@ import SeatInstances from "./SeatInstances";
 import styles from "./SeatScene.module.css";
 import VenueModel from "./VenueModel";
 
-type View = "overview" | "top" | "seat";
+/** "top" is a development view (?view=top), not offered in the UI. */
+type View = "overview" | "block" | "seat" | "top";
+
+/** Below this width the seat card is a bottom sheet (px; matches the CSS). */
+const SHEET_BREAKPOINT = 720;
 
 interface Props {
   venue: VenueConfig;
@@ -37,14 +46,17 @@ interface Props {
 
 export default function SeatScene({ venue, seats }: Props) {
   const [view, setView] = useState<View>("overview");
+  const [blockId, setBlockId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [light, setLight] = useState<LightMode>("evening");
   const [quality, setQuality] = useState<Quality>("high");
   const [cuts, setCuts] = useState(0);
-  const seat = selected === null ? null : seats[selected];
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const seat = view === "seat" && selected !== null ? seats[selected] : null;
+  const block = blockId ? (venue.blocks.find((b) => b.id === blockId) ?? null) : null;
   const q = QUALITY[quality];
 
-  // Deep link: ?view=top|overview, ?seat=<blockId>:<row>:<number> and
+  // Deep link: ?seat=<blockId>:<row>:<number>, ?view=top|overview and
   // ?light=day|evening, read once on mount (the page itself is static).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -55,6 +67,7 @@ export default function SeatScene({ venue, seats }: Props) {
     /* eslint-disable react-hooks/set-state-in-effect */
     if (link !== null) {
       setSelected(link);
+      setBlockId(seats[link].blockId);
       setView("seat");
     } else if (linkedView === "top" || linkedView === "overview") {
       setView(linkedView);
@@ -63,13 +76,47 @@ export default function SeatScene({ venue, seats }: Props) {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [seats]);
 
-  const selectSeat = useCallback((index: number) => {
-    setSelected(index);
-    setView("seat");
-  }, []);
+  // Keep ?seat= in the address bar in step with the selected seat, so the
+  // address (and "Paylaş") always points at what is on screen.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (seat) url.searchParams.set("seat", seatLink(seat));
+    else url.searchParams.delete("seat");
+    window.history.replaceState(null, "", url);
+  }, [seat]);
+
+  // Clicks on seats move the flow forward: overview → block → seat.
+  const onSeatClick = useCallback(
+    (index: number) => {
+      const s = seats[index];
+      if (view === "seat" || (view === "block" && s.blockId === blockId)) {
+        setSelected(index);
+        setBlockId(s.blockId);
+        setView("seat");
+      } else {
+        setBlockId(s.blockId);
+        setView("block");
+      }
+    },
+    [seats, view, blockId],
+  );
   const onCut = useCallback(() => setCuts((n) => n + 1), []);
 
+  const toOverview = () => {
+    setView("overview");
+    setBlockId(null);
+  };
+  const toBlock = () => setView("block");
+
+  // On phones the breadcrumb scrolls sideways: keep its last (current) item in view.
+  const crumbs = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = crumbs.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [view, blockId, seat]);
+
   const isSample = venue.dataStatus === "sample";
+  const hint = view === "overview" ? "Bir bloğa dokun, yaklaşalım." : view === "block" ? "Şimdi koltuğunu seç." : null;
 
   return (
     <div className={styles.root}>
@@ -78,6 +125,7 @@ export default function SeatScene({ venue, seats }: Props) {
         camera={{ fov: CAMERA_FOV, near: 0.1, far: 4000 }}
         dpr={q.dpr}
         shadows={q.shadowMap > 0 ? "soft" : false}
+        aria-label={`${venue.name} 3B görünümü`}
         onCreated={({ gl }) => {
           // Guess the quality tier from the device once the GL context exists.
           setQuality(detectQuality(gl.getContext()));
@@ -98,22 +146,24 @@ export default function SeatScene({ venue, seats }: Props) {
         <VenueModel venue={venue} mode={light} />
         <EndBlocks venue={venue} />
         <Colonnade venue={venue} mode={light} />
+        <Plateau venue={venue} mode={light} />
         <StageSet venue={venue} mode={light} beams={q.beams} />
         <SeatInstances
           seats={seats}
           seatColor={venue.appearance.seatColor}
-          selected={selected}
-          onSelect={selectSeat}
+          selected={seat ? selected : null}
+          onSelect={onSeatClick}
           detail={q.seatDetail}
+          focusBlock={view === "block" ? blockId : null}
         />
-        <ViewCamera venue={venue} view={view} seat={seat} onCut={onCut} />
+        <ViewCamera venue={venue} view={view} block={block} seat={seat} onCut={onCut} sheetHeight={seat ? sheetHeight : 0} />
         {q.postprocessing && (
           // Post-processing renders to its own buffer, so tone mapping runs as
           // the last effect (the renderer's own tone mapping is bypassed).
           <EffectComposer multisampling={4}>
             <Bloom
-              intensity={light === "evening" ? 0.9 : 0.15}
-              luminanceThreshold={light === "evening" ? 0.85 : 1.1}
+              intensity={light === "evening" ? 0.8 : 0.15}
+              luminanceThreshold={light === "evening" ? 0.9 : 1.1}
               luminanceSmoothing={0.2}
               mipmapBlur
             />
@@ -125,93 +175,225 @@ export default function SeatScene({ venue, seats }: Props) {
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}
 
-      <div className={styles.top}>
-        <header className={styles.venue}>
-          <h1 className={styles.venueName}>{venue.name}</h1>
-          <p className={styles.venueMeta}>
-            {venue.city}
-            {isSample && <span className={styles.badge}>Sample data</span>}
-          </p>
-        </header>
+      <header className={styles.bar}>
+        <Link href="/" className={styles.wordmark} aria-label="seatview ana sayfa">
+          seatview
+        </Link>
 
-        <div className={styles.controls}>
-          <div className={styles.views} role="group" aria-label="Camera view">
-            <button
-              type="button"
-              className={styles.button}
-              aria-pressed={view === "overview"}
-              onClick={() => setView("overview")}
-            >
-              Overview
-            </button>
-            {/* Temporary: top-down view to check the generated layout. */}
-            <button type="button" className={styles.button} aria-pressed={view === "top"} onClick={() => setView("top")}>
-              Top view
-            </button>
-          </div>
-          <div className={styles.views} role="group" aria-label="Light">
-            <button
-              type="button"
-              className={styles.button}
-              aria-pressed={light === "evening"}
-              onClick={() => setLight("evening")}
-            >
-              Evening show
-            </button>
-            <button type="button" className={styles.button} aria-pressed={light === "day"} onClick={() => setLight("day")}>
-              Day
-            </button>
-          </div>
-        </div>
-      </div>
+        <nav aria-label="Konum" className={styles.crumbs}>
+          <ol ref={crumbs}>
+            <li>
+              <Link href="/#mekanlar">Mekânlar</Link>
+            </li>
+            <li>
+              {view === "overview" || view === "top" ? (
+                <span aria-current="page">{venue.name}</span>
+              ) : (
+                <button type="button" onClick={toOverview}>
+                  {venue.name}
+                </button>
+              )}
+            </li>
+            {block && view !== "overview" && (
+              <li>
+                {view === "block" ? (
+                  <span aria-current="page">{blockName(block)}</span>
+                ) : (
+                  <button type="button" onClick={toBlock}>
+                    {blockName(block)}
+                  </button>
+                )}
+              </li>
+            )}
+            {seat && (
+              <li>
+                <span aria-current="page">
+                  {seat.row}. sıra, {seat.number} numara
+                </span>
+              </li>
+            )}
+          </ol>
+        </nav>
 
-      <footer className={styles.bottom}>
-        {/* Announced to screen readers when the selected seat changes. */}
-        <div aria-live="polite">
-          {seat && (
-            <section className={styles.ticket} aria-label="Selected seat">
-              <p className={styles.seatLabel}>
-                Block {blockLabel(venue, seat.blockId)} · Row {seat.row} · Seat {seat.number}
-              </p>
-              <div className={styles.stub}>
-                <p className={styles.estimate}>Estimated view</p>
-                <p className={styles.status}>
-                  {isSample
-                    ? "Sample data: venue measurements are placeholders, not yet checked on site."
-                    : "Based on venue measurements checked on site."}
-                </p>
-              </div>
-            </section>
-          )}
+        <div className={styles.light} role="group" aria-label="Işık">
+          <button type="button" aria-pressed={light === "evening"} onClick={() => setLight("evening")}>
+            Akşam
+          </button>
+          <button type="button" aria-pressed={light === "day"} onClick={() => setLight("day")}>
+            Gündüz
+          </button>
         </div>
-        <p className={styles.hint}>
-          {view === "seat" ? "Drag or use the arrow keys to look around." : "Click a seat to see its view."}
+      </header>
+
+      {hint && (
+        <p className={styles.hint} role="status">
+          {hint}
+          {isSample && <span className={styles.sampleTag}>Örnek veri</span>}
         </p>
-      </footer>
+      )}
+
+      {seat && (
+        <SeatCard key={seatLink(seat)} venue={venue} seat={seat} isSample={isSample} onAnother={toBlock} onHeight={setSheetHeight} />
+      )}
     </div>
   );
 }
 
-/** Picks the camera pose for the current view; inside the Canvas to know its aspect ratio. */
-function ViewCamera({ venue, view, seat, onCut }: { venue: VenueConfig; view: View; seat: Seat | null; onCut: () => void }) {
-  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
-  const seatView = view === "seat" && seat !== null;
-  // Only the framed views depend on the aspect; a resize must not reset the
-  // head turn in the seat view.
-  const framedAspect = seatView ? 0 : aspect;
-  const pose = useMemo(() => {
-    if (seatView && seat) return seatPose(seat, venue);
-    if (view === "top") return topDownPose(venue, framedAspect);
-    return overviewPose(venue, framedAspect);
-  }, [seatView, view, seat, venue, framedAspect]);
-  const heightAt = useCallback((x: number, z: number) => surfaceHeightAt(venue, x, z), [venue]);
-  const ceilingAt = useCallback((x: number, z: number) => ceilingHeightAt(venue, x, z), [venue]);
-  return <CameraRig pose={pose} mode={seatView ? "seat" : "orbit"} heightAt={heightAt} ceilingAt={ceilingAt} onCut={onCut} />;
+interface CardProps {
+  venue: VenueConfig;
+  seat: Seat;
+  isSample: boolean;
+  onAnother: () => void;
+  /** Reports the card height on phones (0 on wide screens) to shift the 3D view. */
+  onHeight: (px: number) => void;
 }
 
-/** Display label of a block, e.g. "c-sag" -> "C Sağ". */
-function blockLabel(venue: VenueConfig, id: string): string {
-  return venue.blocks.find((b) => b.id === id)?.label ?? id;
+/** The selected seat: painted row and seat numbers, distance, angle, actions. */
+function SeatCard({ venue, seat, isSample, onAnother, onHeight }: CardProps) {
+  const ref = useRef<HTMLElement>(null);
+  const [shared, setShared] = useState<"idle" | "copied" | "failed">("idle");
+  const info = seatViewInfo(venue, seat);
+  const block = venue.blocks.find((b) => b.id === seat.blockId)!;
+
+  // Measure the card on phones (bottom sheet) so the 3D view can keep the stage above it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const report = () => onHeight(window.innerWidth < SHEET_BREAKPOINT ? el.offsetHeight : 0);
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    window.addEventListener("resize", report);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", report);
+      onHeight(0);
+    };
+  }, [onHeight]);
+
+  const share = async () => {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.searchParams.set("seat", seatLink(seat));
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setShared("copied");
+    } catch {
+      setShared("failed");
+    }
+  };
+
+  return (
+    <section ref={ref} className={styles.card} aria-labelledby="seat-title">
+      <div className={styles.cardHead}>
+        <h2 id="seat-title" className={styles.cardBlock}>
+          {blockName(block)}
+          <span className="sr-only">
+            , {seat.row}. sıra, {seat.number} numaralı koltuk
+          </span>
+        </h2>
+        <p className={styles.estimate}>Tahmini görünüm</p>
+      </div>
+
+      {/* Signature: row and seat as painted numerals. */}
+      <div className={styles.numerals} aria-hidden="true">
+        <div>
+          <span className={styles.numLabel}>Sıra</span>
+          <span className={styles.num}>{seat.row}</span>
+        </div>
+        <div>
+          <span className={styles.numLabel}>Koltuk</span>
+          <span className={styles.num}>{seat.number}</span>
+        </div>
+      </div>
+
+      <dl className={styles.facts}>
+        <div>
+          <dt>Sahneye uzaklık</dt>
+          <dd>{Math.round(info.distance)} m</dd>
+        </div>
+        <div>
+          <dt>Bakış açısı</dt>
+          <dd>
+            {info.facing === "front" ? "Karşıdan" : "Yandan"} <span className={styles.deg}>{Math.round(info.angleDeg)}°</span>
+          </dd>
+        </div>
+      </dl>
+
+      {isSample && <p className={styles.status}>Örnek veri: mekân ölçüleri yerinde doğrulanmadı.</p>}
+
+      <div className={styles.actions}>
+        <button type="button" className={styles.secondary} onClick={onAnother}>
+          Başka koltuk
+        </button>
+        <button type="button" className={styles.primary} onClick={share}>
+          Paylaş
+        </button>
+      </div>
+      <p className={styles.shareStatus} role="status">
+        {shared === "copied" && "Bağlantı kopyalandı."}
+        {shared === "failed" && "Kopyalanamadı; adres çubuğundaki bağlantıyı kullanabilirsin."}
+      </p>
+      <p className={styles.dragHint}>Etrafına bakmak için sürükle ya da ok tuşlarını kullan.</p>
+    </section>
+  );
+}
+
+/**
+ * Picks the camera pose for the current view; inside the Canvas to know its
+ * aspect ratio. With a bottom sheet open, the projection is shifted up by half
+ * the sheet height so the stage stays centered in the visible part.
+ */
+function ViewCamera({
+  venue,
+  view,
+  block,
+  seat,
+  onCut,
+  sheetHeight,
+}: {
+  venue: VenueConfig;
+  view: View;
+  block: BlockConfig | null;
+  seat: Seat | null;
+  onCut: () => void;
+  sheetHeight: number;
+}) {
+  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
+  const mode = seat ? "seat" : view === "block" && block ? "block" : view === "top" ? "top" : "overview";
+  // Only the framed views depend on the aspect; a resize must not reset the
+  // head turn in the seat view.
+  const framedAspect = mode === "overview" || mode === "top" ? aspect : 0;
+  const pose = useMemo(() => {
+    if (mode === "seat" && seat) return seatPose(seat, venue);
+    if (mode === "block" && block) return blockPose(block);
+    if (mode === "top") return topDownPose(venue, framedAspect);
+    return overviewPose(venue, framedAspect);
+  }, [mode, seat, block, venue, framedAspect]);
+  const heightAt = useCallback((x: number, z: number) => surfaceHeightAt(venue, x, z), [venue]);
+  const ceilingAt = useCallback((x: number, z: number) => ceilingHeightAt(venue, x, z), [venue]);
+
+  // Shift the picture up while a bottom sheet covers the lower part.
+  useFrame(({ camera, size }) => {
+    const cam = camera as THREE.PerspectiveCamera;
+    const want = sheetHeight > 0 ? sheetHeight / 2 : 0;
+    const has = cam.view?.enabled ? cam.view.offsetY : 0;
+    if (Math.abs(want - has) < 0.5 && (want > 0) === Boolean(cam.view?.enabled)) return;
+    // A positive y offset moves the view window down, i.e. the picture up.
+    if (want > 0) cam.setViewOffset(size.width, size.height, 0, want, size.width, size.height);
+    else cam.clearViewOffset();
+  });
+
+  return <CameraRig pose={pose} mode={mode === "seat" ? "seat" : "orbit"} heightAt={heightAt} ceilingAt={ceilingAt} onCut={onCut} />;
+}
+
+/** "L" → "L blok", "C Sağ" → "C Sağ blok"; word labels ("Loca Önü", "Protokol") stay as they are. */
+function blockName(block: BlockConfig): string {
+  return block.label.length <= 2 || /^C (Sağ|Sol)$/.test(block.label) ? `${block.label} blok` : block.label;
+}
+
+function seatLink(s: Seat): string {
+  return `${s.blockId}:${s.row}:${s.number}`;
 }
 
 /** Index of the seat named by "<blockId>:<row>:<number>", or null. */

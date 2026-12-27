@@ -19,13 +19,12 @@ import {
 } from "@/engine/layout/amphitheaterLayout";
 import type { Vec2, VenueConfig } from "@/engine/types";
 import { colors, type LightMode, scenePalettes } from "@/theme";
-import { circleOutline, flatShape, mergePrisms, sectorPrism } from "./geometry";
+import { boothParts } from "./boothGeometry";
+import { circleOutline, flatShape, mergePrisms } from "./geometry";
 import { stoneGrainTexture } from "./scenery/textures";
 
 /** The ground inside the bowl sits this far below y = 0 so solid bottoms never z-fight with it. */
 const GROUND_Y = -0.01;
-/** Height of the dark glass band on the booth's stage-facing side, in meters. */
-const BOOTH_WINDOW = [1.7, 0.35] as const; // from roof - 1.7 to roof - 0.35
 
 export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: LightMode }) {
   const geo = useMemo(() => buildVenueGeometry(venue), [venue]);
@@ -36,7 +35,13 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
   }, []);
 
   // Free GPU buffers when the venue changes or the scene unmounts.
-  useEffect(() => () => Object.values(geo).forEach((g) => g?.dispose()), [geo]);
+  useEffect(
+    () => () => {
+      const { booth, ...rest } = geo;
+      [...Object.values(rest), ...Object.values(booth)].forEach((g) => g?.dispose());
+    },
+    [geo],
+  );
   useEffect(() => () => grain.dispose(), [grain]);
 
   const stage = stageBox(venue);
@@ -100,14 +105,24 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
           <meshStandardMaterial color={colors.hedge} roughness={1} />
         </mesh>
       )}
-      {geo.booth && (
-        <mesh geometry={geo.booth} receiveShadow castShadow>
-          <meshStandardMaterial color={colors.booth} roughness={0.85} />
+      {geo.booth.body && (
+        <mesh geometry={geo.booth.body} receiveShadow castShadow>
+          <meshStandardMaterial color={colors.booth} map={grain} roughness={0.85} />
         </mesh>
       )}
-      {geo.boothWindow && (
-        <mesh geometry={geo.boothWindow}>
-          <meshStandardMaterial color="#0d1117" roughness={0.15} metalness={0.2} />
+      {geo.booth.opening && (
+        <mesh geometry={geo.booth.opening}>
+          <meshStandardMaterial color={colors.boothOpening} roughness={0.4} />
+        </mesh>
+      )}
+      {geo.booth.desks && (
+        <mesh geometry={geo.booth.desks}>
+          <meshStandardMaterial color={colors.boothDesk} roughness={0.7} />
+        </mesh>
+      )}
+      {geo.booth.railing && (
+        <mesh geometry={geo.booth.railing}>
+          <meshStandardMaterial color={colors.column} roughness={0.5} metalness={0.5} />
         </mesh>
       )}
     </group>
@@ -134,19 +149,7 @@ function buildVenueGeometry(venue: VenueConfig) {
     walkway: byKind("walkway"),
     wall: byKind("wall"),
     hedge: byKind("hedge"),
-    booth: booth ? sectorPrism(booth) : null,
-    // A thin dark glass band just in front of the booth's stage-facing side.
-    boothWindow: booth
-      ? sectorPrism({
-          r0: booth.r0 - 0.03,
-          r1: booth.r0,
-          a0: booth.a0 + 0.01,
-          a1: booth.a1 - 0.01,
-          bottom: booth.top - BOOTH_WINDOW[0],
-          top: booth.top - BOOTH_WINDOW[1],
-          kind: "booth",
-        })
-      : null,
+    booth: booth ? boothParts(booth) : { body: null, opening: null, desks: null, railing: null },
   };
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateSeats } from "../generators/amphitheater";
 import { loadVenue } from "../loadVenue";
 import { builtPrisms, outerBackRadius, prismContains, stageBox } from "./amphitheaterLayout";
-import { ceilingHeightAt, cityBuildings, colonnade, rng, ROOF_FASCIA, surfaceHeightAt, terrainHeightAt, treeInstances } from "./scenery";
+import { ceilingHeightAt, cityBuildings, colonnade, rng, roadLamps, ROOF_FASCIA, surfaceHeightAt, terrainHeightAt, treeInstances } from "./scenery";
 
 const venue = loadVenue("harbiye-acikhava");
 
@@ -45,6 +45,15 @@ describe("Harbiye scenery", () => {
     expect(c.base).toBeCloseTo(venue.scenery!.terrain.plateauHeight, 6);
     expect(c.piers.length).toBeGreaterThan(20);
     expect(c.lamps.length).toBeGreaterThan(5);
+  });
+
+  it("stands the road lamps on the ground behind the plateau", () => {
+    const lamps = roadLamps(venue);
+    expect(lamps.length).toBeGreaterThan(5);
+    for (const [x, y, z] of lamps) {
+      expect(y).toBeCloseTo(terrainHeightAt(venue, x, z), 9);
+      expect(Math.hypot(x, z)).toBeGreaterThan(venue.scenery!.terrain.plateauRadius);
+    }
   });
 
   it("puts the city far outside the venue", () => {

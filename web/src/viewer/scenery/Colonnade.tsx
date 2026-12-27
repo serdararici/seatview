@@ -8,8 +8,11 @@ import * as THREE from "three";
 import { colonnade } from "@/engine/layout/scenery";
 import type { VenueConfig } from "@/engine/types";
 import { colors, type LightMode, scenePalettes } from "@/theme";
-import { sectorPrism } from "../geometry";
+import { mergePrisms, sectorPrism } from "../geometry";
+import { pavingJointsTexture } from "./textures";
 
+/** Parapet on the roof edges: width and height, in meters. */
+const PARAPET = [0.3, 0.5] as const;
 /** Number of real point lights along the colonnade in the evening (the rest are emissive only). */
 const LAMP_LIGHTS = 3;
 
@@ -28,7 +31,14 @@ export default function Colonnade({ venue, mode }: { venue: VenueConfig; mode: L
     const roof = sectorPrism({ r0: c.r0, r1: c.r1, a0: c.a0, a1: c.a1, bottom: c.roofBottom, top: c.roofTop, kind: "wall" });
     // Back wall closing the colonnade (the photos show a solid back with openings toward the bowl).
     const back = sectorPrism({ r0: c.r1 - 0.35, r1: c.r1, a0: c.a0, a1: c.a1, bottom: c.base - 0.01, top: c.roofBottom, kind: "wall" });
-    return { piers, lamps, roof, back };
+    // Parapet along both long edges of the flat roof (sits on the roof).
+    const parapet = mergePrisms([
+      { r0: c.r0, r1: c.r0 + PARAPET[0], a0: c.a0, a1: c.a1, bottom: c.roofTop, top: c.roofTop + PARAPET[1], kind: "wall" },
+      { r0: c.r1 - PARAPET[0], r1: c.r1, a0: c.a0, a1: c.a1, bottom: c.roofTop, top: c.roofTop + PARAPET[1], kind: "wall" },
+    ])!;
+    const joints = pavingJointsTexture();
+    joints.repeat.set(1 / 1.5, 1 / 1.5); // roof top UVs are meters: 1.5 m slabs
+    return { piers, lamps, roof, back, parapet, joints };
   }, [c, pierSize]);
 
   useLayoutEffect(() => {
@@ -63,6 +73,8 @@ export default function Colonnade({ venue, mode }: { venue: VenueConfig; mode: L
       }
       parts.roof.dispose();
       parts.back.dispose();
+      parts.parapet.dispose();
+      parts.joints.dispose();
     },
     [parts],
   );
@@ -75,6 +87,22 @@ export default function Colonnade({ venue, mode }: { venue: VenueConfig; mode: L
     <group>
       <primitive object={parts.piers} castShadow receiveShadow />
       <mesh geometry={parts.roof} castShadow receiveShadow>
+        {/* Slab joints darken the roof slightly along each 1.5 m slab edge. */}
+        <meshStandardMaterial color={colors.colonnade} roughness={0.85} />
+      </mesh>
+      <mesh geometry={parts.roof} renderOrder={1}>
+        <meshBasicMaterial
+          color={colors.pavingJoint}
+          alphaMap={parts.joints}
+          transparent
+          opacity={0.4}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
+        />
+      </mesh>
+      <mesh geometry={parts.parapet} castShadow receiveShadow>
         <meshStandardMaterial color={colors.colonnade} roughness={0.85} />
       </mesh>
       <mesh geometry={parts.back} receiveShadow>

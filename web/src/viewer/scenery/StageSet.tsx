@@ -137,6 +137,12 @@ export default function StageSet({ venue, mode, beams }: Props) {
               angle={0.55}
             />
           ))}
+          {/* White key light on the performers (downstage center). */}
+          <SpotFrom position={[0, sourceY, truss.z]} target={[0, stageTop + 1, frontZ - 3]} color="#fff6ea" intensity={3200} angle={0.42} />
+          {/* Soft warm-white light under the roof: back wall, wings, underside. */}
+          {[-8, 8].map((x) => (
+            <pointLight key={x} position={[x, roof.eaveHeight - FASCIA - 3.5, frontZ - 6]} color="#ffe9d0" intensity={150} distance={30} decay={2} />
+          ))}
           {/* Spill onto the front rows (C row 1 is about 16 m from the arc center). */}
           <SpotFrom position={[0, sourceY, truss.z]} target={[0, 0.5, 17]} color="#ffd9a8" intensity={1800} angle={0.95} />
         </>

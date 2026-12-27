@@ -3,7 +3,7 @@ import { generateSeats } from "@/engine/generators/amphitheater";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
 import { loadVenue } from "@/engine/loadVenue";
 import { CLEARANCE, ease, planCameraPath } from "./cameraPath";
-import { EYE_HEIGHT, overviewPose, seatPose, topDownPose } from "./poses";
+import { blockPose, EYE_HEIGHT, overviewPose, seatPose, topDownPose } from "./poses";
 
 const venue = loadVenue("harbiye-acikhava");
 const seats = generateSeats(venue);
@@ -85,6 +85,20 @@ describe("camera path", () => {
       // Soft start and landing: the first and last frames move less than the average.
       expect(steps[0]).toBeLessThan(mean);
       expect(steps[steps.length - 1]).toBeLessThan(mean);
+    }
+  });
+
+  it("flies from the overview to every block and from a block into its seats, clear of geometry", () => {
+    for (const b of venue.blocks) {
+      const pose = blockPose(b);
+      // The block camera itself floats clear above everything.
+      expect(pose.position[1] - heightAt(pose.position[0], pose.position[2])).toBeGreaterThan(CLEARANCE);
+      const toBlock = planCameraPath(overviewPose(venue, 16 / 9), pose, { kind: "toOrbit", ...opts });
+      expect(minGap(toBlock, 0, 1)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
+      const s = seats.find((x) => x.blockId === b.id && x.row === b.firstRowNumber + Math.floor(b.rows / 2))!;
+      const toSeat = planCameraPath(pose, seatPose(s, venue), { kind: "toSeat", ...opts });
+      expect(minGap(toSeat, 0.02, 0.8)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
+      expect(minGap(toSeat, 0.8, 1)).toBeGreaterThanOrEqual(EYE_HEIGHT - 1e-6);
     }
   });
 

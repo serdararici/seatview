@@ -28,9 +28,11 @@ export default function Lighting({ venue, mode, shadowMap }: Props) {
   const p = scenePalettes[mode];
   const sunDir = useMemo(() => {
     const sun = venue.scenery?.sun ?? { azimuth: 0.9, elevation: 0.75 };
-    // Day: from the venue's sun direction. Evening: a moon high behind the stage.
-    const az = mode === "day" ? sun.azimuth : Math.PI + 0.5;
-    const el = mode === "day" ? sun.elevation : 0.9;
+    // Day: from the venue's sun direction. Evening: a cool key light high
+    // behind the audience, so seat backs, the stage front and its back wall
+    // stay readable (as the stand and wall lights do in the night photos).
+    const az = mode === "day" ? sun.azimuth : 0.35;
+    const el = mode === "day" ? sun.elevation : 0.85;
     return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   }, [venue, mode]);
   const target = useMemo(() => {
