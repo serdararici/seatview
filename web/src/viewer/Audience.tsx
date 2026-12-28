@@ -16,7 +16,7 @@
 import { useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { type AudienceMode, audienceFor, type BodyPart, bodyPrimitives, type Person, placementOf, type Primitive } from "@/engine/audience";
+import { type BodyPart, bodyPrimitives, type Person, placementOf, type Primitive } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
 import { crowdPalette } from "@/theme";
 
@@ -158,17 +158,15 @@ function disposeSet(set: MeshSet) {
 
 interface Props {
   seats: Seat[];
-  /** The viewer's seat (always empty), or null in overview. */
-  viewerIndex: number | null;
-  mode: AudienceMode;
+  /** Seated people (engine/audience.ts audienceFor; computed by the parent, which also uses them for click targets). */
+  people: Person[];
   /** Seats whose surroundings get the near model (see SeatScene for the timing). */
   nearCenters: number[];
   /** Weak devices: coarser near model and a far model of torso and head only. */
   lowDetail: boolean;
 }
 
-export default function Audience({ seats, viewerIndex, mode, nearCenters, lowDetail }: Props) {
-  const people = useMemo(() => audienceFor(seats, viewerIndex, mode), [seats, viewerIndex, mode]);
+export default function Audience({ seats, people, nearCenters, lowDetail }: Props) {
   const centersKey = nearCenters.join(",");
 
   const { near, far } = useMemo(() => {

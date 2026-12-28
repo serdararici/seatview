@@ -41,8 +41,8 @@ describe("camera path", () => {
     (_label, s) => {
       const from = overviewPose(venue, 16 / 9);
       const to = seatPose(s, venue);
-      const path = planCameraPath(from, to, { kind: "toSeat", ...opts });
-      expect(path.duration).toBeCloseTo(1.8, 9);
+      const path = planCameraPath(from, to, { kind: "overviewToSeat", ...opts });
+      expect(path.duration).toBeCloseTo(2.5, 9);
       // During the glide: full clearance above every surface.
       expect(minGap(path, 0.02, 0.8)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
       // While settling: never below eye height over the floor.
@@ -60,7 +60,7 @@ describe("camera path", () => {
     ];
     for (const [b1, r1, n1, b2, r2, n2] of pairs) {
       const path = planCameraPath(seatPose(seat(b1, r1, n1), venue), seatPose(seat(b2, r2, n2), venue), { kind: "seatToSeat", ...opts });
-      expect(path.duration).toBeLessThan(1.8);
+      expect(path.duration).toBeCloseTo(1.2, 9);
       expect(minGap(path, 0.1, 0.8)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
       expect(minGap(path, 0, 1)).toBeGreaterThanOrEqual(EYE_HEIGHT - 1e-6);
     }
@@ -68,7 +68,11 @@ describe("camera path", () => {
 
   it("starts and ends every move without a jump (no frame faster than 3x the average speed)", () => {
     const cases = [
-      planCameraPath(overviewPose(venue, 16 / 9), seatPose(seat("c", 1, 10), venue), { kind: "toSeat", ...opts }),
+      planCameraPath(overviewPose(venue, 16 / 9), seatPose(seat("c", 1, 10), venue), { kind: "overviewToSeat", ...opts }),
+      planCameraPath(blockPose(venue.blocks.find((b) => b.id === "l")!), seatPose(seat("l", 12, 8), venue), { kind: "blockToSeat", ...opts }),
+      planCameraPath(seatPose(seat("l", 12, 8), venue), blockPose(venue.blocks.find((b) => b.id === "l")!), { kind: "leaveSeat", ...opts }),
+      planCameraPath(seatPose(seat("c", 5, 14), venue), overviewPose(venue, 16 / 9), { kind: "leaveSeat", ...opts }),
+      planCameraPath(overviewPose(venue, 16 / 9), blockPose(venue.blocks.find((b) => b.id === "e")!), { kind: "orbit", ...opts }),
       planCameraPath(seatPose(seat("l", 5, 4), venue), seatPose(seat("b", 21, 3), venue), { kind: "seatToSeat", ...opts }),
       planCameraPath(seatPose(seat("p", 20, 10), venue), seatPose(seat("f", 1, 8), venue), { kind: "seatToSeat", ...opts }),
     ];
@@ -93,19 +97,47 @@ describe("camera path", () => {
       const pose = blockPose(b);
       // The block camera itself floats clear above everything.
       expect(pose.position[1] - heightAt(pose.position[0], pose.position[2])).toBeGreaterThan(CLEARANCE);
-      const toBlock = planCameraPath(overviewPose(venue, 16 / 9), pose, { kind: "toOrbit", ...opts });
+      const toBlock = planCameraPath(overviewPose(venue, 16 / 9), pose, { kind: "orbit", ...opts });
+      expect(toBlock.duration).toBeCloseTo(1.5, 9);
       expect(minGap(toBlock, 0, 1)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
       const s = seats.find((x) => x.blockId === b.id && x.row === b.firstRowNumber + Math.floor(b.rows / 2))!;
-      const toSeat = planCameraPath(pose, seatPose(s, venue), { kind: "toSeat", ...opts });
+      const toSeat = planCameraPath(pose, seatPose(s, venue), { kind: "blockToSeat", ...opts });
+      expect(toSeat.duration).toBeCloseTo(1.8, 9);
       expect(minGap(toSeat, 0.02, 0.8)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
       expect(minGap(toSeat, 0.8, 1)).toBeGreaterThanOrEqual(EYE_HEIGHT - 1e-6);
     }
   });
 
-  it("goes back from a seat to the overview and top view above everything", () => {
-    for (const to of [overviewPose(venue, 16 / 9), topDownPose(venue, 16 / 9)]) {
-      const path = planCameraPath(seatPose(seat("a", 21, 10), venue), to, { kind: "toOrbit", ...opts });
+  it("goes back from a seat to the overview, top view and its block above everything", () => {
+    const a = venue.blocks.find((b) => b.id === "a")!;
+    for (const to of [overviewPose(venue, 16 / 9), topDownPose(venue, 16 / 9), blockPose(a)]) {
+      const path = planCameraPath(seatPose(seat("a", 21, 10), venue), to, { kind: "leaveSeat", ...opts });
+      expect(path.duration).toBeCloseTo(2, 9);
+      expect(minGap(path, 0, 1)).toBeGreaterThanOrEqual(EYE_HEIGHT - 1e-6);
       expect(minGap(path, 0.15, 1)).toBeGreaterThanOrEqual(CLEARANCE - 1e-6);
     }
+  });
+
+  it("leaving a seat rises before it pulls back", () => {
+    const from = seatPose(seat("l", 12, 8), venue);
+    const path = planCameraPath(from, overviewPose(venue, 16 / 9), { kind: "leaveSeat", ...opts });
+    const p = path.at(0.15).position;
+    // After 15 % of the move: clearly higher, but still above the seat.
+    expect(p[1] - from.position[1]).toBeGreaterThan(1);
+    expect(Math.hypot(p[0] - from.position[0], p[2] - from.position[2])).toBeLessThan(0.05);
+  });
+
+  it("from the overview glides toward the block before it descends", () => {
+    const from = overviewPose(venue, 16 / 9);
+    const to = seatPose(seat("l", 12, 8), venue);
+    const path = planCameraPath(from, to, { kind: "overviewToSeat", ...opts });
+    const p = path.at(0.2).position;
+    const along = (q: number[]) => Math.hypot(q[0] - from.position[0], q[2] - from.position[2]) / Math.hypot(to.position[0] - from.position[0], to.position[2] - from.position[2]);
+    const down = (q: number[]) => (from.position[1] - q[1]) / (from.position[1] - to.position[1]);
+    // Horizontal progress ahead of the descent early on; the last part is mostly the descent.
+    expect(along(p)).toBeGreaterThan(down(p) + 0.05);
+    const q = path.at(0.9).position;
+    expect(along(q)).toBeGreaterThan(0.99);
+    expect(down(q)).toBeLessThan(0.99);
   });
 });

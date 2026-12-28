@@ -1,7 +1,9 @@
 // Screenshots for the seat finding and audience features, saved to
 // ../screenshots/ (repo root): block letters (overview, top view), the seat
-// finder form, and seats A 21/10, L 17/10, C 5/14 in the three audience modes,
-// on desktop and phone. Prints the seat card's sight-line text per seat.
+// finder form, the block view (letters at the block edges, current one marked,
+// way back), the reduced-motion notice, and seats A 21/10, L 17/10, C 5/14 in
+// the three audience modes, on desktop and phone. Prints the seat card's
+// sight-line text per seat.
 //
 //   node scripts/seat-screenshots.mjs [origin]
 
@@ -29,26 +31,47 @@ const crowds = ["bos", "dolu", "uzun"];
 
 const browser = await puppeteer.launch({ executablePath: BROWSER, headless: "new", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] });
 
-async function open(device, url) {
+async function open(device, url, motion = "no-preference") {
   const page = await browser.newPage();
   await page.setViewport(devices[device]);
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: motion }]);
   await page.goto(url, { waitUntil: "load", timeout: 90000 });
   await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 90, { timeout: 90000 });
+  // The seat card only appears once the camera has arrived.
+  if (url.includes("seat=")) await page.waitForSelector('section[aria-labelledby="seat-title"]', { timeout: 30000 });
   await new Promise((r) => setTimeout(r, 2000));
   return page;
 }
+
+const visibleLabels = (page) =>
+  page.evaluate(() => [...document.querySelectorAll('[aria-label="Bloklar"] button')].filter((b) => b.style.visibility === "visible").map((b) => b.textContent));
 
 for (const device of Object.keys(devices)) {
   for (const view of ["overview", "top"]) {
     const page = await open(device, `${venue}?debug=1&view=${view}`);
     await page.screenshot({ path: path.join(out, `labels-${view}-${device}.png`) });
-    const shown = await page.evaluate(() => [...document.querySelectorAll('[aria-label="Bloklar"] button')].filter((b) => b.style.visibility === "visible").map((b) => b.textContent));
+    const shown = await visibleLabels(page);
     console.log(`${device} ${view}: labels shown ${shown.length}: ${shown.join(", ")}`);
     if (view === "overview") {
       await page.click('button[aria-expanded]');
       await new Promise((r) => setTimeout(r, 300));
       await page.screenshot({ path: path.join(out, `finder-${device}.png`) });
     }
+    await page.close();
+  }
+  for (const block of ["l", "c", "a"]) {
+    const page = await open(device, `${venue}?debug=1&block=${block}`);
+    await page.screenshot({ path: path.join(out, `labels-block-${block}-${device}.png`) });
+    const shown = await visibleLabels(page);
+    console.log(`${device} block ${block}: labels shown ${shown.length}: ${shown.join(", ")}`);
+    await page.close();
+  }
+  {
+    // Reduced motion, no saved choice: the notice after the first jump.
+    const page = await open(device, `${venue}?debug=1&block=l`, "reduce");
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Tüm bloklar")?.click());
+    await new Promise((r) => setTimeout(r, 1200));
+    await page.screenshot({ path: path.join(out, `notice-${device}.png`) });
     await page.close();
   }
   for (const [name, link] of seats) {

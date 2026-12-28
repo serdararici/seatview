@@ -5,14 +5,15 @@
 // - "seat" mode: the camera stays at the seat's eye point; dragging (or the
 //   arrow keys) turns the head within a limited range.
 // A new pose during a move redirects it from where the camera is, keeping its
-// speed. With prefers-reduced-motion the camera jumps and the parent is told
-// (onCut) so it can cover the jump with a short fade instead of motion.
+// speed. When `animate` is off (the "Kamera geçişi" setting, which follows
+// prefers-reduced-motion unless the user chose) the camera jumps and the
+// parent is told (onCut) so it can cover the jump with a short fade. Bumping
+// `replay` plays the last jump once as a move (after motion is turned on).
 
 import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { type ComponentRef, useEffect, useRef } from "react";
+import { type ComponentRef, useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
-import type { Vec3 } from "@/engine/types";
 import { type CameraPath, type MoveKind, moveDuration, planCameraPath } from "./cameraPath";
 import type { CameraPose } from "./poses";
 
@@ -38,30 +39,69 @@ const MAX_DT = 1 / 30;
 interface Props {
   /** Where the camera should go. A new object starts a new move. */
   pose: CameraPose;
+  /** Kind of move to the new pose (shape and duration, see cameraPath.ts). */
+  kind: MoveKind;
   mode: RigMode;
+  /** Glide between poses (true) or jump (false). */
+  animate: boolean;
+  /** Increment to replay the last jump as a move. */
+  replay: number;
   /** Highest solid surface at (x, z), for keeping moves clear of geometry. */
   heightAt: (x: number, z: number) => number;
   /** Lowest overhead surface at (x, z), e.g. the stage roof underside (Infinity if none). */
   ceilingAt: (x: number, z: number) => number;
   /** Called when the camera jumps without motion (reduced motion). */
   onCut?: () => void;
+  /** Called when a move starts (not for jumps). */
+  onDepart?: () => void;
   /** Called when the camera has arrived at the pose (after a move or a jump). */
   onArrive?: () => void;
 }
 
-interface Move {
-  path: CameraPath;
-  t: number; // seconds since the start
-  target: THREE.Vector3;
+/** One finished move, for scripts (window.__seatviewMoves with ?debug=1). */
+interface MoveRecord {
+  kind: MoveKind | "jump";
+  planned: number;
+  /** Wall-clock duration in seconds. */
+  seconds: number;
+  frames: number;
+  /** Frames in which the camera position changed. */
+  movingFrames: number;
 }
 
-export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onArrive }: Props) {
+declare global {
+  interface Window {
+    __seatviewMoves?: MoveRecord[];
+  }
+}
+
+function logMove(r: MoveRecord) {
+  if (typeof window !== "undefined" && window.__seatviewMoves) window.__seatviewMoves.push(r);
+}
+
+interface Move {
+  path: CameraPath;
+  kind: MoveKind;
+  t: number; // seconds since the start
+  target: THREE.Vector3;
+  started: number; // performance.now() at the start
+  frames: number;
+  movingFrames: number;
+}
+
+/** Where a jump started, so it can be replayed as a move. */
+interface Jump {
+  position: THREE.Vector3;
+  look: THREE.Vector3;
+  kind: MoveKind;
+}
+
+export default function CameraRig({ pose, kind, mode, animate, replay, heightAt, ceilingAt, onCut, onDepart, onArrive }: Props) {
   const camera = useThree((s) => s.camera);
   const dom = useThree((s) => s.gl.domElement);
   const controls = useRef<OrbitControlsImpl>(null);
   const move = useRef<Move | null>(null);
   const first = useRef(true);
-  const lastMode = useRef<RigMode>(mode);
   // Point the camera currently looks at (follows moves and orbit changes).
   const lookAt = useRef(new THREE.Vector3(...pose.target));
   // Camera speed in m/s over the last frame, for smooth redirects.
@@ -70,24 +110,34 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onAr
   // Head-turn offsets relative to "looking straight at the target" (seat mode).
   const look = useRef({ yaw: 0, pitch: 0 });
   // Latest props for use inside effects and frame callbacks without re-running them.
-  const latest = useRef({ mode, heightAt, ceilingAt, onCut, onArrive });
-  useEffect(() => {
-    latest.current = { mode, heightAt, ceilingAt, onCut, onArrive };
+  const latest = useRef({ mode, kind, animate, heightAt, ceilingAt, onCut, onDepart, onArrive });
+  // Layout effects (here and below) run before the next frame: a frame between
+  // the render and a passive effect would otherwise apply the new pose with the
+  // old mode (e.g. snap the camera to the block pose while still "seated").
+  useLayoutEffect(() => {
+    latest.current = { mode, kind, animate, heightAt, ceilingAt, onCut, onDepart, onArrive };
   });
+  // The pose the frame loop works with; changes only together with a move or jump.
+  const active = useRef(pose);
+  const lastJump = useRef<Jump | null>(null);
 
   // Start a move whenever the pose changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    active.current = pose;
     const toPos = new THREE.Vector3(...pose.position);
     const target = new THREE.Vector3(...pose.target);
-    const fromMode = lastMode.current;
-    lastMode.current = mode;
+    const k = latest.current.kind;
 
     // OrbitControls would fight the animation, so pause it until the move ends.
     if (controls.current) controls.current.enabled = false;
 
-    if (first.current || prefersReducedMotion()) {
-      // First render, or reduced motion: jump straight to the pose.
-      if (!first.current) latest.current.onCut?.();
+    if (first.current || !latest.current.animate) {
+      // First render, or motion off: jump straight to the pose.
+      if (!first.current) {
+        lastJump.current = { position: camera.position.clone(), look: currentLookPoint(), kind: k };
+        logMove({ kind: "jump", planned: 0, seconds: 0, frames: 0, movingFrames: 0 });
+        latest.current.onCut?.();
+      }
       first.current = false;
       camera.position.copy(toPos);
       camera.lookAt(target);
@@ -97,29 +147,43 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onAr
       finishMove(target);
       return;
     }
-
-    // Start from what the camera shows right now: in orbit mode the orbit
-    // pivot, in seat mode the point the turned head looks at.
-    const from = currentLookPoint();
-    const kind: MoveKind = mode === "orbit" ? "toOrbit" : fromMode === "seat" ? "seatToSeat" : "toSeat";
-    const fromPos: Vec3 = [camera.position.x, camera.position.y, camera.position.z];
-    const path = planCameraPath(
-      { position: fromPos, target: [from.x, from.y, from.z] },
-      { position: pose.position, target: pose.target },
-      { kind, heightAt: latest.current.heightAt, ceilingAt: latest.current.ceilingAt, startSpeed: redirectSpeed(kind) },
-    );
-    look.current = { yaw: 0, pitch: 0 };
-    move.current = { path, t: 0, target };
-    // finishMove and the helpers only read refs.
+    startMove(camera.position.clone(), currentLookPoint(), k, target, redirectSpeed(k));
+    // startMove, finishMove and the helpers only read refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pose, camera]);
 
+  // Replay the last jump once as a move (motion was just turned on).
+  useEffect(() => {
+    const j = lastJump.current;
+    if (replay === 0 || !j || move.current) return;
+    lastJump.current = null;
+    camera.position.copy(j.position);
+    camera.lookAt(j.look);
+    lookAt.current.copy(j.look);
+    if (controls.current) controls.current.enabled = false;
+    startMove(j.position, j.look, j.kind, new THREE.Vector3(...pose.target), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replay]);
+
+  /** Plans and starts a move from the given camera position and look point to the current pose. */
+  function startMove(fromPos: THREE.Vector3, from: THREE.Vector3, k: MoveKind, target: THREE.Vector3, startSpeed: number) {
+    const path = planCameraPath(
+      { position: [fromPos.x, fromPos.y, fromPos.z], target: [from.x, from.y, from.z] },
+      { position: pose.position, target: pose.target },
+      { kind: k, heightAt: latest.current.heightAt, ceilingAt: latest.current.ceilingAt, startSpeed },
+    );
+    look.current = { yaw: 0, pitch: 0 };
+    const prev = move.current;
+    // A redirected move is logged as part of the new one (same wall-clock start).
+    move.current = { path, kind: k, t: 0, target, started: prev?.started ?? performance.now(), frames: prev?.frames ?? 0, movingFrames: prev?.movingFrames ?? 0 };
+    latest.current.onDepart?.();
+  }
+
   /** Start speed of a redirected move, relative to its own average speed. */
-  function redirectSpeed(kind: MoveKind): number {
+  function redirectSpeed(k: MoveKind): number {
     if (!move.current) return 0;
-    const from: Vec3 = [camera.position.x, camera.position.y, camera.position.z];
     const dist = Math.max(1, camera.position.distanceTo(new THREE.Vector3(...pose.position)));
-    return (speed.current * moveDuration(kind, from, pose.position)) / dist;
+    return (speed.current * moveDuration(k)) / dist;
   }
 
   /** The point the camera is looking at now, at the distance of the current target. */
@@ -200,17 +264,21 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onAr
       m.t += dt;
       const u = m.t / m.path.duration;
       const p = m.path.at(u);
+      const before = camera.position.clone();
       camera.position.set(...p.position);
       lookAt.current.set(...p.target);
       camera.lookAt(lookAt.current);
+      m.frames++;
+      if (before.distanceToSquared(camera.position) > 1e-8) m.movingFrames++;
       if (u >= 1) {
         move.current = null;
+        logMove({ kind: m.kind, planned: m.path.duration, seconds: (performance.now() - m.started) / 1000, frames: m.frames, movingFrames: m.movingFrames });
         finishMove(m.target);
       }
     } else if (latest.current.mode === "seat") {
       // Base direction: from the eye straight to the target (performer height on stage).
-      const eye = new THREE.Vector3(...pose.position);
-      const toTarget = new THREE.Vector3(...pose.target).sub(eye);
+      const eye = new THREE.Vector3(...active.current.position);
+      const toTarget = new THREE.Vector3(...active.current.target).sub(eye);
       // Yaw measured from +z toward +x (as in types.ts); pitch up from horizontal.
       const baseYaw = Math.atan2(toTarget.x, toTarget.z);
       const basePitch = Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z));
@@ -239,6 +307,3 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onAr
   );
 }
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}

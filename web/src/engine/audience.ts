@@ -308,6 +308,16 @@ export function toLocalPoint(pl: Placement, p: Vec3): Vec3 {
 }
 
 /** Eye point of a seat for the viewer (seat floor + EYE_HEIGHT). */
+/**
+ * Top of a seated person's head above the seat's floor point, in meters:
+ * seat pan height plus sitting height (seat surface to the top of the head),
+ * plus a little for hair. Used for click targets, so a click on a head picks
+ * that person's seat.
+ */
+export function seatedTop(p: Person): number {
+  return SEAT_HEIGHT + SITTING_HEIGHT_RATIO * p.stature + 0.02;
+}
+
 export function eyeOf(seat: Seat): Vec3 {
   return [seat.position[0], seat.position[1] + EYE_HEIGHT, seat.position[2]];
 }

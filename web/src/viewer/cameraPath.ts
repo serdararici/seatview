@@ -9,7 +9,9 @@
 //   clearance above every surface (terraces, booth, roofs, terrain) — the
 //   caller passes that surface as `heightAt`.
 // - Moves into a seat reach the seat horizontally a little before the end and
-//   then settle down vertically into the eye point.
+//   then settle down vertically into the eye point. From the overview the
+//   camera first glides toward the block at height and only then descends.
+// - Leaving a seat rises first and then pulls back, the mirror image.
 
 import type { Vec3 } from "@/engine/types";
 
@@ -18,7 +20,13 @@ export interface CameraPoint {
   target: Vec3;
 }
 
-export type MoveKind = "toSeat" | "seatToSeat" | "toOrbit";
+/**
+ * - overviewToSeat / blockToSeat / seatToSeat: into a seat (from the overview,
+ *   a block view or another seat),
+ * - leaveSeat: from a seat back up to a view from above,
+ * - orbit: between two views from above (overview ↔ block, block ↔ block).
+ */
+export type MoveKind = "overviewToSeat" | "blockToSeat" | "seatToSeat" | "leaveSeat" | "orbit";
 
 export interface PlanOptions {
   kind: MoveKind;
@@ -52,12 +60,27 @@ const CEILING_MARGIN = 1.2;
 /** Softness of the ceiling clamp, in meters (no kink where the path goes under a roof). */
 const CEILING_SOFTNESS = 0.8;
 
+/** Duration of each kind of move, in seconds (long enough to follow where the camera goes). */
+export const MOVE_DURATION: Record<MoveKind, number> = {
+  overviewToSeat: 2.5,
+  blockToSeat: 1.8,
+  seatToSeat: 1.2,
+  leaveSeat: 2.0,
+  orbit: 1.5,
+};
+/** Share of an overview-to-seat move spent gliding at height before the descent starts. */
+const DESCENT_DELAY = 0.2;
+/** Leaving a seat: share of the move spent rising before pulling back, and when the rise ends. */
+const PULLBACK_DELAY = 0.2;
+const RISE_END = 0.65;
+
 /** Duration of a move in seconds. */
-export function moveDuration(kind: MoveKind, from: Vec3, to: Vec3): number {
-  if (kind === "toSeat") return 1.8;
-  if (kind === "toOrbit") return 1.4;
-  const d = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-  return Math.min(1.5, Math.max(0.9, 0.8 + d * 0.012));
+export function moveDuration(kind: MoveKind): number {
+  return MOVE_DURATION[kind];
+}
+
+function clamp01(x: number): number {
+  return Math.min(1, Math.max(0, x));
 }
 
 /**
@@ -87,8 +110,11 @@ export function planCameraPath(from: CameraPoint, to: CameraPoint, opts: PlanOpt
   const { kind, heightAt } = opts;
   const ceilingAt = opts.ceilingAt ?? (() => Infinity);
   const v0 = Math.min(2.5, Math.max(0, opts.startSpeed ?? 0));
-  const duration = moveDuration(kind, from.position, to.position);
-  const settles = kind !== "toOrbit";
+  const duration = moveDuration(kind);
+  const settles = kind === "overviewToSeat" || kind === "blockToSeat" || kind === "seatToSeat";
+  const leaves = kind === "leaveSeat";
+  // A redirected move (v0 > 0) already moves, so it starts both parts at once.
+  const delayed = v0 === 0;
 
   const [x0, y0, z0] = from.position;
   const [x1, y1, z1] = to.position;
@@ -99,8 +125,23 @@ export function planCameraPath(from: CameraPoint, to: CameraPoint, opts: PlanOpt
   // Polar interpolation only makes sense away from the arc center.
   const polar = r0 > 1 && r1 > 1;
 
+  // Horizontal progress: into a seat it ends early (then only the descent is
+  // left); leaving a seat it starts late (after the first part of the rise).
+  const hProgress = (u: number) => {
+    if (settles) return ease(Math.min(1, u / SETTLE_START), v0);
+    if (leaves && delayed) return ease(clamp01((u - PULLBACK_DELAY) / (1 - PULLBACK_DELAY)));
+    return ease(u, v0);
+  };
+  // Vertical progress: from the overview the descent waits until the camera
+  // is on its way to the block; leaving a seat the rise comes first.
+  const vProgress = (u: number) => {
+    if (kind === "overviewToSeat" && delayed) return ease(clamp01((u - DESCENT_DELAY) / (1 - DESCENT_DELAY)));
+    if (leaves && delayed) return ease(clamp01(u / RISE_END));
+    return ease(u, v0);
+  };
+
   const horizontal = (u: number): [number, number] => {
-    const s = ease(settles ? Math.min(1, u / SETTLE_START) : u, v0);
+    const s = hProgress(u);
     if (!polar) return [lerp(x0, x1, s), lerp(z0, z1, s)];
     const r = lerp(r0, r1, s);
     const a = a0 + da * s;
@@ -109,17 +150,22 @@ export function planCameraPath(from: CameraPoint, to: CameraPoint, opts: PlanOpt
 
   // Base height: eased from start to end plus a small lift in the middle.
   const span = Math.hypot(x1 - x0, z1 - z0);
-  const lift = kind === "toSeat" ? 1.5 : kind === "seatToSeat" ? Math.min(6, 1.2 + span * 0.08) : 0;
+  const lift = kind === "seatToSeat" ? Math.min(6, 1.2 + span * 0.08) : settles ? 1.5 : 0;
   // Lift profile: 0 at both ends, 1 in the middle. Driven by the eased
   // parameter (not raw u) so it starts and ends with zero vertical speed; a
   // raw sin(πu) would make the camera shoot up in the first frame when the
   // path has to climb over higher rows.
   const bump = (u: number) => Math.sin(Math.PI * ease(u));
-  const baseY = (u: number) => lerp(y0, y1, ease(u, v0)) + lift * bump(u);
+  const baseY = (u: number) => lerp(y0, y1, vProgress(u)) + lift * bump(u);
 
   // Required clearance: full during the glide, fading out while settling into
-  // the seat (the eye point itself is only ~1.1 m above the row floor).
-  const clearance = (u: number) => (settles ? CLEARANCE * (1 - smooth01((u - SETTLE_START + 0.04) / (1 - SETTLE_START))) : CLEARANCE);
+  // the seat (the eye point itself is only ~1.2 m above the row floor), and
+  // fading in while rising out of one.
+  const clearance = (u: number) => {
+    if (settles) return CLEARANCE * (1 - smooth01((u - SETTLE_START + 0.04) / (1 - SETTLE_START)));
+    if (leaves) return CLEARANCE * smooth01(u / (RISE_END * 0.4));
+    return CLEARANCE;
+  };
 
   // Raise the whole curve by k·bump until every sample clears the surface.
   // bump is 0 at both ends (with zero slope), so the end points stay exactly
@@ -143,7 +189,7 @@ export function planCameraPath(from: CameraPoint, to: CameraPoint, opts: PlanOpt
       const [x, z] = horizontal(c);
       // Under a roof the path stays below its underside (soft minimum).
       const y = softMin(baseY(c) + k * bump(c), ceilingAt(x, z) - CEILING_MARGIN, CEILING_SOFTNESS);
-      const s = ease(c, v0);
+      const s = leaves ? hProgress(c) : ease(c, v0);
       return {
         position: [x, y, z],
         target: [lerp(from.target[0], to.target[0], s), lerp(from.target[1], to.target[1], s), lerp(from.target[2], to.target[2], s)],
