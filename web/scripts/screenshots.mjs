@@ -19,6 +19,8 @@ mkdirSync(outDir, { recursive: true });
 
 const views = [
   ["overview", "view=overview"],
+  ["a-21-10", "seat=a:21:10"],
+  ["c-5-14", "seat=c:5:14"],
   ["c-row1", "seat=c:1:10"],
   ["a-row21", "seat=a:21:10"],
   ["l-row17", "seat=l:17:10"],
@@ -30,7 +32,8 @@ const only = process.env.ONLY?.split(",");
 const browser = await puppeteer.launch({
   executablePath: BROWSER,
   headless: "new",
-  args: ["--window-size=1440,900", "--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"],
+  // Uncapped frame rate (no vsync) so the FPS column shows real headroom.
+  args: ["--window-size=1440,900", "--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--disable-gpu-vsync", "--disable-frame-rate-limit"],
   defaultViewport: { width: 1440, height: 900 },
 });
 
@@ -40,7 +43,7 @@ for (const mode of modes) {
     if (only && !only.includes(name)) continue;
     const page = await browser.newPage();
     const extra = (process.env.QUALITY ? `&quality=${process.env.QUALITY}` : "") + (process.env.EXTRA ?? "");
-    await page.goto(`${base}?debug=1&light=${mode}&${query}${extra}`, { waitUntil: "networkidle0" });
+    await page.goto(`${base}?debug=1&light=${mode}&${query}${extra}`, { waitUntil: "load", timeout: 90000 });
     await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 90, { timeout: 90000 });
     await new Promise((r) => setTimeout(r, 1500)); // let shaders, shadows and bloom settle
     const stats = await page.evaluate(() => ({

@@ -11,7 +11,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ROOF_FASCIA as FASCIA } from "@/engine/layout/scenery";
 import type { StageRoofConfig, VenueConfig } from "@/engine/types";
-import { colors, type LightMode, scenePalettes } from "@/theme";
+import { colors, crowdPalette, type LightMode, scenePalettes } from "@/theme";
 import { roofRibTexture, roughStoneTexture, screenTexture } from "./textures";
 
 
@@ -34,7 +34,9 @@ export default function StageSet({ venue, mode, beams }: Props) {
     const stone = roughStoneTexture();
     stone.repeat.set(s.backWall.width / 3, s.backWall.height / 3); // one tile per 3 m
     const screens = s.screens.map((_, i) => screenTexture(31 + i));
-    return { roof: hippedRoof(s.stageRoof), ribs, stone, screens, figure: figureGeometry() };
+    // One figure per performer, each with its own shirt color.
+    const figures = s.performers.map((_, i) => figureGeometry(crowdPalette.performerShirts[i % crowdPalette.performerShirts.length]));
+    return { roof: hippedRoof(s.stageRoof), ribs, stone, screens, figures };
   }, [s]);
 
   useEffect(
@@ -45,7 +47,7 @@ export default function StageSet({ venue, mode, beams }: Props) {
       res.ribs.dispose();
       res.stone.dispose();
       res.screens.forEach((t) => t.dispose());
-      res.figure.dispose();
+      res.figures.forEach((g) => g.dispose());
     },
     [res],
   );
@@ -181,7 +183,7 @@ export default function StageSet({ venue, mode, beams }: Props) {
 
       {/* Stand-in performers for scale (about 1.75 m tall). */}
       {s.performers.map(([x, z], i) => (
-        <mesh key={i} geometry={res.figure} position={[x, stageTop, z]} rotation-y={Math.PI + (i - 2) * 0.25} castShadow>
+        <mesh key={i} geometry={res.figures[i]} position={[x, stageTop, z]} rotation-y={(i - 2) * 0.25} castShadow>
           <meshStandardMaterial vertexColors roughness={0.8} />
         </mesh>
       ))}
@@ -336,20 +338,46 @@ function hippedRoof(r: StageRoofConfig) {
   return { top, under };
 }
 
-/** Simple standing figure: dark clothes and a lighter head, feet at y = 0, ~1.75 m tall. */
-function figureGeometry(): THREE.BufferGeometry {
-  const body = new THREE.CapsuleGeometry(0.2, 1.0, 4, 8).toNonIndexed();
-  body.translate(0, 0.72, 0);
-  const head = new THREE.SphereGeometry(0.13, 10, 8).toNonIndexed();
+/**
+ * Simple standing performer, feet at y = 0, about 1.75 m tall: two legs, a
+ * torso a little wider at the shoulders, arms slightly away from the body, a
+ * neck, a head and hair. Vertex colors: trousers, shirt (varies), skin, hair.
+ */
+function figureGeometry(shirt: string): THREE.BufferGeometry {
+  const parts: [THREE.BufferGeometry, string][] = [];
+  const add = (g: THREE.BufferGeometry, color: string) => parts.push([g.toNonIndexed(), color]);
+  for (const x of [-0.1, 0.1]) {
+    const leg = new THREE.CapsuleGeometry(0.075, 0.72, 3, 8);
+    leg.translate(x, 0.45, 0);
+    add(leg, colors.performer);
+  }
+  const torso = new THREE.CylinderGeometry(0.19, 0.15, 0.58, 10);
+  torso.scale(1, 1, 0.62);
+  torso.translate(0, 1.14, 0);
+  add(torso, shirt);
+  for (const side of [-1, 1]) {
+    const arm = new THREE.CapsuleGeometry(0.05, 0.5, 3, 6);
+    arm.translate(0, -0.3, 0);
+    arm.rotateZ(side * 0.18);
+    arm.translate(side * 0.23, 1.4, 0);
+    add(arm, shirt);
+  }
+  const neck = new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8);
+  neck.translate(0, 1.47, 0);
+  add(neck, colors.performerHead);
+  const head = new THREE.SphereGeometry(0.11, 12, 10);
+  head.scale(0.9, 1.08, 1);
   head.translate(0, 1.6, 0);
-  const paint = (g: THREE.BufferGeometry, hex: string) => {
+  add(head, colors.performerHead);
+  const hair = new THREE.SphereGeometry(0.118, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  hair.translate(0, 1.615, -0.01);
+  add(hair, colors.performerHair);
+  for (const [g, hex] of parts) {
     const c = new THREE.Color(hex);
-    g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute("position").count }, () => [c.r, c.g, c.b]).flat(), 3));
-  };
-  paint(body, colors.performer);
-  paint(head, colors.performerHead);
-  const merged = mergeGeometries([body, head])!;
-  body.dispose();
-  head.dispose();
+    const n = g.getAttribute("position").count;
+    g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+  }
+  const merged = mergeGeometries(parts.map(([g]) => g))!;
+  parts.forEach(([g]) => g.dispose());
   return merged;
 }

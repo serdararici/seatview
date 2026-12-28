@@ -46,7 +46,7 @@ export default function Home() {
               Bileti almadan önce, seçtiğin koltuktan sahneyi gör.
             </h1>
             <p className={styles.heroLead}>
-              Koltuğunu seç; oradan görünen sahneyi mekânın 3B modelinde tahmini olarak göster.
+              Koltuğunu seç, sahnenin oradan yaklaşık nasıl göründüğünü 3B modelde gör.
             </p>
             {first && (
               <Link href={`/venue/${first.slug}`} className={styles.primary}>
@@ -101,7 +101,7 @@ export default function Home() {
                         <dd>{VENUE_TYPE_LABEL[v.type]}</dd>
                       </div>
                       <div>
-                        <dt>Koltuk</dt>
+                        <dt>Modeldeki koltuk</dt>
                         <dd>{count.format(v.seatCount)}</dd>
                       </div>
                     </dl>

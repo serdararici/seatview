@@ -50,7 +50,8 @@ export const colors = {
   colonnade: "#ddd5c6", // light stone colonnade behind the last row
   pavingJoint: "#3d3a35", // joints between paving slabs (drawn semi-transparent)
   performer: "#3a3a40", // stand-in figures on stage (clothes)
-  performerHead: "#b08a6e", // stand-in figures (head)
+  performerHead: "#b08a6e", // stand-in figures (skin)
+  performerHair: "#241a14", // stand-in figures (hair)
 } as const;
 
 export const fonts = {
@@ -84,6 +85,19 @@ export const radius = {
 
 /** Minimum touch target size in px (WCAG / platform guidance). */
 export const touchTarget = 44;
+
+/**
+ * Audience looks (3D only). Sizes must match PALETTE_SIZES in
+ * engine/audience.ts: 10 clothes, 5 hair, 4 skin colors.
+ */
+export const crowdPalette = {
+  clothes: ["#2b3a55", "#7a2e2e", "#e8e4dc", "#3c5a3a", "#1f1f22", "#a8763e", "#5b6f8f", "#b84a62", "#d9c36a", "#6a5a80"],
+  hair: ["#1b1512", "#3a2618", "#6b4a2b", "#a88a5c", "#8c8c8c"],
+  skin: ["#f0c9a8", "#d9a77f", "#b07c56", "#7d5238"],
+  trousers: ["#1d2330", "#2c2a28", "#3d4a5c", "#5a5248"],
+  /** Shirts of the stand-in performers on stage. */
+  performerShirts: ["#c9c3b8", "#8a2b2b", "#2f4f7a", "#d8b45a", "#4a6b4a"],
+} as const;
 
 /**
  * Scene palettes for the two light modes. 3D code only: these are not exposed

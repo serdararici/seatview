@@ -331,9 +331,10 @@
   font-size: 0.9375rem;
 }
 
+/* Same text column as the sections above: 76rem minus their side padding. */
 .footer > * {
   width: 100%;
-  max-width: 76rem;
+  max-width: calc(76rem - 2 * var(--space-lg));
   margin: 0 auto;
 }
 

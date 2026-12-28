@@ -12,10 +12,14 @@ import Link from "next/link";
 import { ToneMappingMode } from "postprocessing";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
+import type { AudienceMode } from "@/engine/audience";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
 import { seatViewInfo } from "@/engine/seatInfo";
+import { type Occluder, type SightLevel, sightline } from "@/engine/sightline";
 import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
+import Audience from "./Audience";
+import { BlockLabelButtons, createLabelStore, LabelTracker, labelOrder } from "./BlockLabels";
 import CameraRig from "./CameraRig";
 import DebugProbe from "./DebugProbe";
 import EndBlocks from "./EndBlocks";
@@ -29,6 +33,7 @@ import Sky from "./scenery/Sky";
 import StageSet from "./scenery/StageSet";
 import Terrain from "./scenery/Terrain";
 import Trees from "./scenery/Trees";
+import SeatFinder from "./SeatFinder";
 import SeatInstances from "./SeatInstances";
 import styles from "./SeatScene.module.css";
 import VenueModel from "./VenueModel";
@@ -38,6 +43,21 @@ type View = "overview" | "block" | "seat" | "top";
 
 /** Below this width the seat card is a bottom sheet (px; matches the CSS). */
 const SHEET_BREAKPOINT = 720;
+
+/** Audience modes as they appear in the link (?crowd=) and on the buttons. */
+const CROWD_PARAM: Record<AudienceMode, string> = { empty: "bos", full: "dolu", tall: "uzun" };
+const CROWD_LABEL: Record<AudienceMode, string> = { empty: "Boş", full: "Dolu", tall: "Önümde uzun biri var" };
+
+const SIGHT_LABEL: Record<SightLevel, string> = { clear: "Açık", partial: "Kısmen kapalı", restricted: "Kısıtlı" };
+const REASON_LABEL: Record<Occluder, string> = {
+  person: "öndeki seyirciler",
+  tallPerson: "öndeki uzun seyirci",
+  column: "sahne direği",
+  roof: "sahne çatısı",
+  screen: "LED ekran",
+  booth: "teknik kabin",
+  wall: "duvar ve çit",
+};
 
 interface Props {
   venue: VenueConfig;
@@ -52,6 +72,11 @@ export default function SeatScene({ venue, seats }: Props) {
   const [quality, setQuality] = useState<Quality>("high");
   const [cuts, setCuts] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [crowd, setCrowd] = useState<AudienceMode>("full");
+  const [finderOpen, setFinderOpen] = useState(false);
+  const finderButton = useRef<HTMLButtonElement>(null);
+  const labelStore = useRef(createLabelStore());
+  const labelBlocks = useMemo(() => labelOrder(venue), [venue]);
   const seat = view === "seat" && selected !== null ? seats[selected] : null;
   const block = blockId ? (venue.blocks.find((b) => b.id === blockId) ?? null) : null;
   const q = QUALITY[quality];
@@ -63,6 +88,7 @@ export default function SeatScene({ venue, seats }: Props) {
     const link = parseSeatLink(params.get("seat"), seats);
     const linkedView = params.get("view");
     const linkedLight = params.get("light");
+    const linkedCrowd = (Object.keys(CROWD_PARAM) as AudienceMode[]).find((m) => CROWD_PARAM[m] === params.get("crowd"));
     // Syncing from the URL (an external system) once on mount.
     /* eslint-disable react-hooks/set-state-in-effect */
     if (link !== null) {
@@ -73,6 +99,7 @@ export default function SeatScene({ venue, seats }: Props) {
       setView(linkedView);
     }
     if (linkedLight === "day" || linkedLight === "evening") setLight(linkedLight);
+    if (linkedCrowd) setCrowd(linkedCrowd);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [seats]);
 
@@ -82,8 +109,10 @@ export default function SeatScene({ venue, seats }: Props) {
     const url = new URL(window.location.href);
     if (seat) url.searchParams.set("seat", seatLink(seat));
     else url.searchParams.delete("seat");
+    if (crowd !== "full") url.searchParams.set("crowd", CROWD_PARAM[crowd]);
+    else url.searchParams.delete("crowd");
     window.history.replaceState(null, "", url);
-  }, [seat]);
+  }, [seat, crowd]);
 
   // Clicks on seats move the flow forward: overview → block → seat.
   const onSeatClick = useCallback(
@@ -107,6 +136,24 @@ export default function SeatScene({ venue, seats }: Props) {
     setBlockId(null);
   };
   const toBlock = () => setView("block");
+  const pickBlock = useCallback((id: string) => {
+    setBlockId(id);
+    setView("block");
+  }, []);
+  const closeFinder = useCallback(() => {
+    setFinderOpen(false);
+    // Return focus to the button that opened the panel.
+    requestAnimationFrame(() => finderButton.current?.focus());
+  }, []);
+  const findSeat = (b: string, row: number, number: number) => {
+    const i = seats.findIndex((x) => x.blockId === b && x.row === row && x.number === number);
+    if (i === -1) return;
+    setFinderOpen(false);
+    setSelected(i);
+    setBlockId(b);
+    setView("seat");
+  };
+  const labelsOn = (view === "overview" || view === "top") && !finderOpen;
 
   // On phones the breadcrumb scrolls sideways: keep its last (current) item in view.
   const crumbs = useRef<HTMLOListElement>(null);
@@ -156,6 +203,8 @@ export default function SeatScene({ venue, seats }: Props) {
           detail={q.seatDetail}
           focusBlock={view === "block" ? blockId : null}
         />
+        <Audience seats={seats} viewerIndex={seat ? selected : null} mode={crowd} lowDetail={quality === "low"} />
+        <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} />
         <ViewCamera venue={venue} view={view} block={block} seat={seat} onCut={onCut} sheetHeight={seat ? sheetHeight : 0} />
         {q.postprocessing && (
           // Post-processing renders to its own buffer, so tone mapping runs as
@@ -175,7 +224,14 @@ export default function SeatScene({ venue, seats }: Props) {
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}
 
-      <header className={styles.bar}>
+      <BlockLabelButtons blocks={labelBlocks} store={labelStore} visible={labelsOn} name={blockName} onPick={pickBlock} />
+
+      <header
+        className={styles.bar}
+        ref={(el) => {
+          labelStore.current.top = el;
+        }}
+      >
         <Link href="/" className={styles.wordmark} aria-label="seatview ana sayfa">
           seatview
         </Link>
@@ -225,15 +281,37 @@ export default function SeatScene({ venue, seats }: Props) {
         </div>
       </header>
 
-      {hint && (
-        <p className={styles.hint} role="status">
-          {hint}
-          {isSample && <span className={styles.sampleTag}>Örnek veri</span>}
-        </p>
+      {hint && !finderOpen && (
+        <div
+          className={styles.hint}
+          ref={(el) => {
+            labelStore.current.bottom = el;
+          }}
+        >
+          <p role="status">
+            {hint}
+            {isSample && <span className={styles.sampleTag}>Örnek veri</span>}
+          </p>
+          <button ref={finderButton} type="button" className={styles.finderOpen} aria-expanded={finderOpen} onClick={() => setFinderOpen(true)}>
+            Biletindeki koltuğu bul
+          </button>
+        </div>
       )}
 
+      {finderOpen && <SeatFinder venue={venue} initialBlock={blockId} name={blockName} onFind={findSeat} onClose={closeFinder} />}
+
       {seat && (
-        <SeatCard key={seatLink(seat)} venue={venue} seat={seat} isSample={isSample} onAnother={toBlock} onHeight={setSheetHeight} />
+        <SeatCard
+          key={seatLink(seat)}
+          venue={venue}
+          seats={seats}
+          index={selected!}
+          isSample={isSample}
+          crowd={crowd}
+          onCrowd={setCrowd}
+          onAnother={toBlock}
+          onHeight={setSheetHeight}
+        />
       )}
     </div>
   );
@@ -241,18 +319,24 @@ export default function SeatScene({ venue, seats }: Props) {
 
 interface CardProps {
   venue: VenueConfig;
-  seat: Seat;
+  seats: Seat[];
+  index: number;
   isSample: boolean;
+  crowd: AudienceMode;
+  onCrowd: (m: AudienceMode) => void;
   onAnother: () => void;
   /** Reports the card height on phones (0 on wide screens) to shift the 3D view. */
   onHeight: (px: number) => void;
 }
 
 /** The selected seat: painted row and seat numbers, distance, angle, actions. */
-function SeatCard({ venue, seat, isSample, onAnother, onHeight }: CardProps) {
+function SeatCard({ venue, seats, index, isSample, crowd, onCrowd, onAnother, onHeight }: CardProps) {
   const ref = useRef<HTMLElement>(null);
   const [shared, setShared] = useState<"idle" | "copied" | "failed">("idle");
+  const seat = seats[index];
   const info = seatViewInfo(venue, seat);
+  // Sight line for this seat and audience (45 rays; a few ms).
+  const sight = useMemo(() => sightline(venue, seats, index, crowd), [venue, seats, index, crowd]);
   const block = venue.blocks.find((b) => b.id === seat.blockId)!;
 
   // Measure the card on phones (bottom sheet) so the 3D view can keep the stage above it.
@@ -275,6 +359,7 @@ function SeatCard({ venue, seat, isSample, onAnother, onHeight }: CardProps) {
     const url = new URL(window.location.href);
     url.search = "";
     url.searchParams.set("seat", seatLink(seat));
+    if (crowd !== "full") url.searchParams.set("crowd", CROWD_PARAM[crowd]);
     try {
       await navigator.clipboard.writeText(url.toString());
       setShared("copied");
@@ -319,6 +404,25 @@ function SeatCard({ venue, seat, isSample, onAnother, onHeight }: CardProps) {
           </dd>
         </div>
       </dl>
+
+      <div className={styles.sight}>
+        <p>
+          <span className={styles.sightLabel}>Sahne görüşü:</span>{" "}
+          <strong className={styles[`sight_${sight.level}`]}>{SIGHT_LABEL[sight.level]}</strong>
+          {sight.mainReason && <span className={styles.sightReason}> ({REASON_LABEL[sight.mainReason]})</span>}
+        </p>
+        <p className={styles.sightNote}>
+          Sahnenin yaklaşık %{Math.round(sight.visible * 100)} kadarı görünüyor; tahmini, çünkü sıra yükseklikleri ölçülmedi.
+        </p>
+      </div>
+
+      <div className={styles.crowd} role="group" aria-label="Seyirci">
+        {(Object.keys(CROWD_LABEL) as AudienceMode[]).map((m) => (
+          <button key={m} type="button" aria-pressed={crowd === m} onClick={() => onCrowd(m)}>
+            {CROWD_LABEL[m]}
+          </button>
+        ))}
+      </div>
 
       {isSample && <p className={styles.status}>Örnek veri: mekân ölçüleri yerinde doğrulanmadı.</p>}
 
