@@ -44,10 +44,15 @@ describe("audience", () => {
 });
 
 describe("sightline", () => {
-  it("aims 45 rays at the performance area on the stage", () => {
+  it("aims 84 weighted rays at the performance area, weighted toward the center", () => {
     const t = stageTargets(venue);
-    expect(t).toHaveLength(45);
-    for (const [x, y, z] of t) {
+    expect(t).toHaveLength(84);
+    const center = t.filter((x) => Math.abs(x.p[0]) < 3).reduce((a, x) => a + x.w, 0) / t.filter((x) => Math.abs(x.p[0]) < 3).length;
+    const side = t.filter((x) => Math.abs(x.p[0]) > 8).reduce((a, x) => a + x.w, 0) / t.filter((x) => Math.abs(x.p[0]) > 8).length;
+    expect(center).toBeGreaterThan(2 * side);
+    for (const {
+      p: [x, y, z],
+    } of t) {
       expect(Math.abs(x)).toBeLessThan(venue.stage.width / 2);
       expect(y).toBeGreaterThanOrEqual(venue.stage.height);
       expect(z).toBeLessThan(venue.stage.position[2]);
@@ -71,12 +76,15 @@ describe("sightline", () => {
     expect(tall.mainReason).toBe("tallPerson");
   });
 
-  it("finds no difference from the tall person at C 5/14, close to the stage (rays pass above the head)", () => {
+  it("finds only a small difference from the tall person at C 5/14, close to the stage", () => {
     // Documents a model result, not a goal: with the estimated 0.35 m rise per
-    // row the eye is ~10 cm above a 1.95 m head in front, and near the stage
-    // the rays go down steeply enough to clear it.
+    // row the eye is about level with the top of a 1.95 m head in front, and
+    // near the stage most rays go down steeply enough to clear it.
     const i = find("c", 5, 14);
-    expect(sightline(venue, seats, i, "tall", prepared).visible).toBe(sightline(venue, seats, i, "full", prepared).visible);
+    const full = sightline(venue, seats, i, "full", prepared).visible;
+    const tall = sightline(venue, seats, i, "tall", prepared).visible;
+    expect(full - tall).toBeGreaterThanOrEqual(0);
+    expect(full - tall).toBeLessThan(0.05);
   });
 
   it("is partly blocked by a stage column at A 7/2 (a real Harbiye seat)", () => {
@@ -104,7 +112,7 @@ describe("sightline", () => {
     const people = peopleBetween(venue, seats, i, "full");
     expect(people.length).toBeGreaterThan(50);
     const rEye = Math.hypot(seats[i].position[0], seats[i].position[2]);
-    for (const p of people) expect(Math.hypot(p.shape.torso.x, p.shape.torso.z)).toBeLessThan(rEye);
+    for (const p of people) expect(Math.hypot(p.placement.origin[0], p.placement.origin[2])).toBeLessThan(rEye);
   });
 
   // REPORT=1 npx vitest run src/engine/sightline.test.ts → share of seats per level, worst 10.

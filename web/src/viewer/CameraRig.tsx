@@ -45,6 +45,8 @@ interface Props {
   ceilingAt: (x: number, z: number) => number;
   /** Called when the camera jumps without motion (reduced motion). */
   onCut?: () => void;
+  /** Called when the camera has arrived at the pose (after a move or a jump). */
+  onArrive?: () => void;
 }
 
 interface Move {
@@ -53,7 +55,7 @@ interface Move {
   target: THREE.Vector3;
 }
 
-export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut }: Props) {
+export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut, onArrive }: Props) {
   const camera = useThree((s) => s.camera);
   const dom = useThree((s) => s.gl.domElement);
   const controls = useRef<OrbitControlsImpl>(null);
@@ -68,9 +70,9 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut }: Pr
   // Head-turn offsets relative to "looking straight at the target" (seat mode).
   const look = useRef({ yaw: 0, pitch: 0 });
   // Latest props for use inside effects and frame callbacks without re-running them.
-  const latest = useRef({ mode, heightAt, ceilingAt, onCut });
+  const latest = useRef({ mode, heightAt, ceilingAt, onCut, onArrive });
   useEffect(() => {
-    latest.current = { mode, heightAt, ceilingAt, onCut };
+    latest.current = { mode, heightAt, ceilingAt, onCut, onArrive };
   });
 
   // Start a move whenever the pose changes.
@@ -132,6 +134,7 @@ export default function CameraRig({ pose, mode, heightAt, ceilingAt, onCut }: Pr
 
   /** Hands the camera to OrbitControls (orbit mode) once it has arrived. */
   function finishMove(target: THREE.Vector3) {
+    latest.current.onArrive?.();
     const c = controls.current;
     if (!c) return;
     c.target.copy(target);

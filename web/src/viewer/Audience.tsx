@@ -1,180 +1,214 @@
 "use client";
 
-// Seated audience as a few instanced meshes: clothes (torso, arms, thighs),
-// trousers (lower legs), heads, short hair caps and long hair. Who sits where
-// and how tall comes from engine/audience.ts (deterministic per seat); the
-// body is built at a reference stature and scaled per person, using the same
-// proportions the sight-line check uses.
+// Seated audience as instanced meshes, built from the same body primitives
+// (capsules and spheres in engine/audience.ts) that the sight-line check uses,
+// so what is drawn is what blocks the view.
+//
+// Two levels of detail:
+// - near: people within NEAR_RADIUS of a "near center" seat get every
+//   primitive, finely tessellated with smooth shading (rounded head, neck,
+//   sloped shoulders, arms, legs, soft hair);
+// - far: everyone else gets only the primitives marked `far`, coarsely.
+// The parent picks the near centers so the switch never happens in view: the
+// old and new seat stay detailed during a camera move, and the old one is
+// dropped only after arrival (see SeatScene).
 
 import { useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { type AudienceMode, audienceFor, HEAD_RADIUS, SEAT_HEIGHT, SITTING_HEIGHT_RATIO, SITTING_SHOULDER_RATIO } from "@/engine/audience";
+import { type AudienceMode, audienceFor, type BodyPart, bodyPrimitives, type Person, placementOf, type Primitive } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
 import { crowdPalette } from "@/theme";
 
-/** Stature the body meshes are modeled at, m; each person is scaled from it. */
-const REFERENCE_STATURE = 1.7;
+/** People within this horizontal distance of a near center seat get the near model, m (about 3 rows). */
+export const NEAR_RADIUS = 3;
+
+type Detail = "near" | "nearLow" | "far" | "low";
+/** Tessellation per detail level: capsule cap and radial segments, sphere width/height segments. */
+const SEGMENTS: Record<Detail, { cap: number; radial: number; sw: number; sh: number }> = {
+  near: { cap: 3, radial: 12, sw: 16, sh: 12 },
+  nearLow: { cap: 2, radial: 7, sw: 9, sh: 7 },
+  far: { cap: 1, radial: 5, sw: 6, sh: 4 },
+  low: { cap: 1, radial: 4, sw: 4, sh: 3 },
+};
+/** Primitives drawn per level (near: all; far: those marked far; low: torso and head only). */
+function drawn(p: Primitive, detail: Detail, index: number): boolean {
+  if (detail === "near" || detail === "nearLow") return true;
+  if (detail === "far") return Boolean(p.far);
+  return Boolean(p.far) && (index === 0 || p.part === "skin");
+}
+
+/** Mesh for one primitive in the person's local frame (same shape the ray test uses). */
+function primitiveGeometry(p: Primitive, detail: Detail): THREE.BufferGeometry {
+  const seg = SEGMENTS[detail];
+  const s = p.scale ?? [1, 1, 1];
+  let g: THREE.BufferGeometry;
+  if (p.kind === "sphere") {
+    // Low quality: an 8-triangle octahedron of the same radius.
+    g = detail === "low" ? new THREE.OctahedronGeometry(p.r) : new THREE.SphereGeometry(p.r, seg.sw, seg.sh);
+    g.translate(p.c[0] / s[0], p.c[1] / s[1], p.c[2] / s[2]);
+  } else if (detail === "low") {
+    // Low quality: a four-sided prism with the capsule's radius and full length (end caps included).
+    const a = new THREE.Vector3(p.a[0] / s[0], p.a[1] / s[1], p.a[2] / s[2]);
+    const b = new THREE.Vector3(p.b[0] / s[0], p.b[1] / s[1], p.b[2] / s[2]);
+    const axis = b.clone().sub(a);
+    g = new THREE.CylinderGeometry(p.r, p.r, axis.length() + 2 * p.r, 4, 1);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()));
+    g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  } else {
+    // The ray test divides by the scale, so build the capsule in scaled space and scale it back.
+    const a = new THREE.Vector3(p.a[0] / s[0], p.a[1] / s[1], p.a[2] / s[2]);
+    const b = new THREE.Vector3(p.b[0] / s[0], p.b[1] / s[1], p.b[2] / s[2]);
+    const axis = b.clone().sub(a);
+    g = new THREE.CapsuleGeometry(p.r, axis.length(), seg.cap, seg.radial);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()));
+    g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  }
+  g.scale(s[0], s[1], s[2]);
+  return g;
+}
+
+/** Merged, smooth-shaded geometry of all drawn primitives of one body part. */
+function partGeometry(prims: Primitive[], part: BodyPart, detail: Detail): THREE.BufferGeometry | null {
+  const parts = prims.map((p, i) => [p, i] as const).filter(([p, i]) => p.part === part && drawn(p, detail, i));
+  if (parts.length === 0) return null;
+  const geos = parts.map(([p]) => {
+    const g = primitiveGeometry(p, detail);
+    g.deleteAttribute("uv");
+    // Shared vertices → smooth normals.
+    const m = mergeVertices(g, 1e-5);
+    g.dispose();
+    m.computeVertexNormals();
+    return m;
+  });
+  const merged = mergeGeometries(geos)!;
+  geos.forEach((g) => g.dispose());
+  return merged;
+}
+
+interface MeshSet {
+  clothes: THREE.InstancedMesh | null;
+  trousers: THREE.InstancedMesh | null;
+  skin: THREE.InstancedMesh | null;
+  hairShort: THREE.InstancedMesh | null;
+  hairLong: THREE.InstancedMesh | null;
+}
+
+const material = (roughness: number) => new THREE.MeshStandardMaterial({ roughness, metalness: 0 });
+
+/** Builds the instanced meshes of one detail level for a list of people. */
+function buildSet(people: Person[], detail: Detail): MeshSet {
+  // Hair geometry: short-hair primitive alone, and the extra long-hair volume.
+  const short = bodyPrimitives(0);
+  const long = bodyPrimitives(1);
+  const base = bodyPrimitives(2);
+  const mk = (geo: THREE.BufferGeometry | null, count: number, roughness: number) =>
+    geo && count > 0 ? new THREE.InstancedMesh(geo, material(roughness), count) : (geo?.dispose(), null);
+  const hairShortGeo = partGeometry(short.filter((p) => p.part === "hair"), "hair", detail);
+  const hairLongGeo = partGeometry(long.filter((p) => p.part === "hair" && !short.includes(p)), "hair", detail);
+  return {
+    clothes: mk(partGeometry(base, "clothes", detail), people.length, 0.9),
+    trousers: mk(partGeometry(base, "trousers", detail), people.length, 0.9),
+    skin: mk(partGeometry(base, "skin", detail), people.length, 0.7),
+    hairShort: mk(hairShortGeo, people.filter((p) => p.hairStyle !== 2).length, 0.6),
+    hairLong: mk(hairLongGeo, people.filter((p) => p.hairStyle === 1).length, 0.6),
+  };
+}
+
+function fill(set: MeshSet, people: Person[], seats: Seat[]) {
+  const o = new THREE.Object3D();
+  const c = new THREE.Color();
+  let iShort = 0;
+  let iLong = 0;
+  people.forEach((p, i) => {
+    const pl = placementOf(seats[p.seatIndex], p);
+    o.position.set(...pl.origin);
+    // Same order as the engine: yaw around y, then lean around the local x axis.
+    o.rotation.set(pl.lean, pl.yaw, 0, "YXZ");
+    o.scale.setScalar(pl.scale);
+    o.updateMatrix();
+    const put = (m: THREE.InstancedMesh | null, k: number, color: string) => {
+      if (!m) return;
+      m.setMatrixAt(k, o.matrix);
+      m.setColorAt(k, c.set(color));
+    };
+    put(set.clothes, i, crowdPalette.clothes[p.clothes]);
+    put(set.trousers, i, crowdPalette.trousers[p.clothes % crowdPalette.trousers.length]);
+    put(set.skin, i, crowdPalette.skin[p.skin]);
+    if (p.hairStyle !== 2) put(set.hairShort, iShort++, crowdPalette.hair[p.hair]);
+    if (p.hairStyle === 1) put(set.hairLong, iLong++, crowdPalette.hair[p.hair]);
+  });
+  for (const m of Object.values(set)) {
+    if (!m) continue;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingSphere();
+    // The mask check (sight-line validation) renders people on layer 2 only.
+    m.layers.enable(2);
+  }
+}
+
+function disposeSet(set: MeshSet) {
+  for (const m of Object.values(set)) {
+    if (!m) continue;
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  }
+}
 
 interface Props {
   seats: Seat[];
   /** The viewer's seat (always empty), or null in overview. */
   viewerIndex: number | null;
   mode: AudienceMode;
-  /** Fewer triangles and no separate long hair on weak devices. */
+  /** Seats whose surroundings get the near model (see SeatScene for the timing). */
+  nearCenters: number[];
+  /** Weak devices: coarser near model and a far model of torso and head only. */
   lowDetail: boolean;
 }
 
-/** Body parts in a seated pose, origin at the seat pan, facing +z. */
-function bodyParts(low: boolean) {
-  const s = REFERENCE_STATURE;
-  const shoulder = SITTING_SHOULDER_RATIO * s; // ≈ 0.58
-  const headUp = SITTING_HEIGHT_RATIO * s - HEAD_RADIUS; // head center ≈ 0.79
-
-  if (low) {
-    // Weak devices: one block from the seat to the shoulders and an
-    // 8-triangle head (≈ 20 triangles per person, 2 draw calls).
-    const block = new THREE.BoxGeometry(0.36, shoulder, 0.3);
-    block.translate(0, shoulder / 2, 0.02);
-    return { body: block, legs: null, head: lowHead(headUp), cap: null, long: null };
-  }
-
-  const parts: THREE.BufferGeometry[] = [];
-  // Torso: a six-sided tapered prism from the pan to the shoulders.
-  const torso = new THREE.CylinderGeometry(0.2, 0.16, shoulder - 0.04, 6, 1);
-  torso.rotateY(Math.PI / 6);
-  torso.scale(1, 1, 0.65);
-  torso.translate(0, (shoulder - 0.04) / 2 + 0.04, -0.04);
-  parts.push(torso);
-  // Thighs on the seat pan, pointing toward the stage.
-  const thighs = new THREE.BoxGeometry(0.34, 0.13, 0.42);
-  thighs.translate(0, 0.07, 0.14);
-  parts.push(thighs);
-  // Arms hanging down and resting forward on the thighs.
-  for (const x of [-0.21, 0.21]) {
-    const arm = new THREE.BoxGeometry(0.08, 0.4, 0.09);
-    arm.translate(0, -0.2, 0);
-    arm.rotateX(-0.55);
-    arm.translate(x, shoulder - 0.02, -0.02);
-    parts.push(arm);
-  }
-  const body = mergeGeometries(parts.map((g) => g.toNonIndexed()))!;
-  parts.forEach((g) => g.dispose());
-
-  // Lower legs from the front edge of the seat down to the floor (pan height below).
-  const legs = new THREE.BoxGeometry(0.3, SEAT_HEIGHT, 0.12);
-  legs.translate(0, -SEAT_HEIGHT / 2 + 0.03, 0.34);
-
-  const head = smooth(new THREE.IcosahedronGeometry(HEAD_RADIUS, 0));
-  head.scale(0.9, 1.08, 1);
-  head.translate(0, headUp, 0);
-  // Short hair: the top of a slightly larger sphere.
-  const cap = new THREE.SphereGeometry(HEAD_RADIUS * 1.03, 8, 3, 0, Math.PI * 2, 0, Math.PI * 0.45);
-  cap.translate(0, headUp + 0.012, -0.012);
-  // Long hair: a panel down the back of the head.
-  const long = new THREE.BoxGeometry(HEAD_RADIUS * 1.9, 0.22, 0.05);
-  long.translate(0, headUp - 0.08, -HEAD_RADIUS * 0.85);
-  return { body, legs, head, cap, long };
-}
-
-/** Shares vertices so computeVertexNormals gives smooth shading. */
-function smooth(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  g.deleteAttribute("normal");
-  g.deleteAttribute("uv");
-  const merged = mergeVertices(g, 1e-4);
-  g.dispose();
-  merged.computeVertexNormals();
-  return merged;
-}
-
-function lowHead(headUp: number) {
-  const head = new THREE.OctahedronGeometry(HEAD_RADIUS, 0);
-  head.translate(0, headUp, 0);
-  return head;
-}
-
-export default function Audience({ seats, viewerIndex, mode, lowDetail }: Props) {
+export default function Audience({ seats, viewerIndex, mode, nearCenters, lowDetail }: Props) {
   const people = useMemo(() => audienceFor(seats, viewerIndex, mode), [seats, viewerIndex, mode]);
+  const centersKey = nearCenters.join(",");
 
-  const meshes = useMemo(() => {
-    const g = bodyParts(lowDetail);
-    const mk = (geo: THREE.BufferGeometry | null, count: number) =>
-      geo ? new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.9 }), Math.max(1, count)) : null;
-    const withCap = people.filter((p) => p.hairStyle !== 2);
-    const withLong = people.filter((p) => p.hairStyle === 1);
-    return {
-      body: mk(g.body, people.length)!,
-      legs: mk(g.legs, people.length),
-      head: mk(g.head, people.length)!,
-      cap: mk(g.cap, withCap.length),
-      long: mk(g.long, withLong.length),
-      withCap,
-      withLong,
+  const { near, far } = useMemo(() => {
+    const centers = centersKey ? centersKey.split(",").map(Number) : [];
+    const isNear = (p: Person) => {
+      const s = seats[p.seatIndex].position;
+      return centers.some((ci) => {
+        const c = seats[ci].position;
+        return Math.hypot(s[0] - c[0], s[2] - c[2]) <= NEAR_RADIUS;
+      });
     };
-  }, [people, lowDetail]);
+    const nearPeople = people.filter(isNear);
+    const farPeople = people.filter((p) => !isNear(p));
+    return {
+      near: { people: nearPeople, set: buildSet(nearPeople, lowDetail ? "nearLow" : "near") },
+      far: { people: farPeople, set: buildSet(farPeople, lowDetail ? "low" : "far") },
+    };
+  }, [people, seats, centersKey, lowDetail]);
 
   useLayoutEffect(() => {
-    const o = new THREE.Object3D();
-    const c = new THREE.Color();
-    const place = (seat: Seat, p: (typeof people)[number]) => {
-      const k = p.stature / REFERENCE_STATURE;
-      o.position.set(seat.position[0], seat.position[1] + SEAT_HEIGHT, seat.position[2]);
-      // Turn with the seat, then lean forward around the pan (local x axis).
-      o.rotation.set(p.lean, seat.facing + p.yaw, 0, "YXZ");
-      o.scale.set(k, k, k);
-      o.updateMatrix();
-    };
-    people.forEach((p, i) => {
-      place(seats[p.seatIndex], p);
-      meshes.body.setMatrixAt(i, o.matrix);
-      meshes.body.setColorAt(i, c.set(crowdPalette.clothes[p.clothes]));
-      meshes.head.setMatrixAt(i, o.matrix);
-      meshes.head.setColorAt(i, c.set(crowdPalette.skin[p.skin]));
-      if (meshes.legs) {
-        meshes.legs.setMatrixAt(i, o.matrix);
-        meshes.legs.setColorAt(i, c.set(crowdPalette.trousers[p.clothes % crowdPalette.trousers.length]));
-      }
-    });
-    meshes.withCap.forEach((p, i) => {
-      if (!meshes.cap) return;
-      place(seats[p.seatIndex], p);
-      meshes.cap.setMatrixAt(i, o.matrix);
-      meshes.cap.setColorAt(i, c.set(crowdPalette.hair[p.hair]));
-    });
-    meshes.withLong.forEach((p, i) => {
-      if (!meshes.long) return;
-      place(seats[p.seatIndex], p);
-      meshes.long.setMatrixAt(i, o.matrix);
-      meshes.long.setColorAt(i, c.set(crowdPalette.hair[p.hair]));
-    });
-    for (const m of [meshes.body, meshes.legs, meshes.head, meshes.cap, meshes.long]) {
-      if (!m) continue;
-      m.count = m === meshes.cap ? meshes.withCap.length : m === meshes.long ? meshes.withLong.length : people.length;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      m.computeBoundingSphere();
-    }
-  }, [people, seats, meshes]);
+    fill(near.set, near.people, seats);
+    fill(far.set, far.people, seats);
+  }, [near, far, seats]);
 
   useLayoutEffect(
     () => () => {
-      for (const m of [meshes.body, meshes.legs, meshes.head, meshes.cap, meshes.long]) {
-        if (!m) continue;
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
-      }
+      disposeSet(near.set);
+      disposeSet(far.set);
     },
-    [meshes],
+    [near, far],
   );
 
   if (people.length === 0) return null;
   return (
     <group>
-      <primitive object={meshes.body} />
-      {meshes.legs && <primitive object={meshes.legs} />}
-      <primitive object={meshes.head} />
-      {meshes.cap && <primitive object={meshes.cap} />}
-      {meshes.long && <primitive object={meshes.long} />}
+      {[near.set, far.set].flatMap((set, k) =>
+        Object.entries(set)
+          .filter(([, m]) => m)
+          .map(([name, m]) => <primitive key={`${k}-${name}`} object={m!} />),
+      )}
     </group>
   );
 }

@@ -30,8 +30,6 @@ export const SITTING_EYE_RATIO = 0.45;
 export const SITTING_SHOULDER_RATIO = 0.34;
 /** Head radius as a sphere, m [P]: head breadth ~0.155, length ~0.195 → ~0.09–0.10. */
 export const HEAD_RADIUS = 0.095;
-/** Torso as a vertical cylinder, radius in m (estimate: half the shoulder-to-chest bulk). */
-export const TORSO_RADIUS = 0.17;
 
 /** Height of the seat pan above the row floor, m (estimate; matches the seat model). */
 export const SEAT_HEIGHT = 0.44;
@@ -90,6 +88,10 @@ export const PALETTE_SIZES = { clothes: 10, hair: 5, skin: 4 } as const;
 
 /** The person a seat would hold, independent of the viewer's choice. */
 export function personAt(seat: Seat, seatIndex: number): Person {
+  return naturalHair(drawPerson(seat, seatIndex));
+}
+
+function drawPerson(seat: Seat, seatIndex: number): Person {
   const r = seatRandom(seat);
   const male = r() < 0.5;
   const stature = Math.min(2.02, Math.max(1.45, (male ? STATURE_MEAN.male : STATURE_MEAN.female) + gaussian(r) * STATURE_SD));
@@ -104,6 +106,11 @@ export function personAt(seat: Seat, seatIndex: number): Person {
     skin: Math.floor(r() * PALETTE_SIZES.skin),
     hairStyle: male ? (r() < 0.2 ? 2 : 0) : r() < 0.6 ? 1 : 0,
   };
+}
+
+/** Grey (the last hair color) only on short hair: long hair keeps natural black to light brown. */
+function naturalHair(p: Person): Person {
+  return p.hairStyle === 1 && p.hair === PALETTE_SIZES.hair - 1 ? { ...p, hair: 1 } : p;
 }
 
 /**
@@ -157,32 +164,147 @@ export function audienceFor(seats: Seat[], viewerIndex: number | null, mode: Aud
   return out;
 }
 
-/** Simple occluding shapes of a seated person, in world coordinates. */
-export interface PersonShape {
-  /** Head sphere center and radius. */
-  head: Vec3;
-  headRadius: number;
-  /** Torso: vertical cylinder at (x, z) from y0 to y1. */
-  torso: { x: number; z: number; y0: number; y1: number; radius: number };
+// --- Body model ------------------------------------------------------------
+//
+// One shared description of a seated person, used both to draw people (the
+// viewer builds meshes from these primitives) and to test sight lines (the
+// engine intersects rays with the same primitives). Primitives are capsules
+// and spheres in the person's local frame at REFERENCE_STATURE:
+//   origin = top of the seat pan, +y up, +z toward the stage.
+// A person is placed with: translate(seat floor + SEAT_HEIGHT) · rotateY(facing
+// + yaw) · rotateX(lean) · scale(stature / REFERENCE_STATURE).
+
+/** Stature the body primitives are defined at, m. */
+export const REFERENCE_STATURE = 1.7;
+
+export type BodyPart = "clothes" | "trousers" | "skin" | "hair";
+
+export interface Capsule {
+  kind: "capsule";
+  a: Vec3;
+  b: Vec3;
+  r: number;
+  /** Axis-aligned scale in the local frame (an elliptical cross-section), default 1. */
+  scale?: Vec3;
+  part: BodyPart;
+  /** Drawn in the cheap far model too (the near model draws everything). */
+  far?: boolean;
 }
 
-/**
- * Head and torso of a person on a seat. The whole seated body leans around
- * the seat pan (as the 3D figure does), so the head center moves toward the
- * stage by its height above the pan × sin(lean).
- */
-export function personShape(seat: Seat, p: Person): PersonShape {
-  const [x, y, z] = seat.position;
-  const seatTop = y + SEAT_HEIGHT;
-  const headUp = SITTING_HEIGHT_RATIO * p.stature - HEAD_RADIUS; // head center above the pan, upright
-  const fx = Math.sin(seat.facing + p.yaw);
-  const fz = Math.cos(seat.facing + p.yaw);
-  const forward = headUp * Math.sin(p.lean);
+export interface Sphere {
+  kind: "sphere";
+  c: Vec3;
+  r: number;
+  scale?: Vec3;
+  part: BodyPart;
+  far?: boolean;
+}
+
+export type Primitive = Capsule | Sphere;
+
+const SH = SITTING_SHOULDER_RATIO * REFERENCE_STATURE; // shoulder height above the pan ≈ 0.58
+const HEAD_UP = SITTING_HEIGHT_RATIO * REFERENCE_STATURE - HEAD_RADIUS * 1.08; // head center ≈ 0.72
+
+/** Head: an ellipsoid a little narrower than deep; its top is the sitting height. */
+const HEAD_SCALE: Vec3 = [0.9, 1.08, 1];
+
+const BODY: Primitive[] = [
+  // Torso: wider than deep, from the hips to the base of the neck.
+  { kind: "capsule", a: [0, 0.12, -0.06], b: [0, SH - 0.08, -0.05], r: 0.13, scale: [1.3, 1, 0.85], part: "clothes", far: true },
+  // Sloped shoulders: from the base of the neck down to each shoulder joint.
+  { kind: "capsule", a: [0, SH - 0.005, -0.05], b: [-0.18, SH - 0.055, -0.05], r: 0.055, part: "clothes", far: true },
+  { kind: "capsule", a: [0, SH - 0.005, -0.05], b: [0.18, SH - 0.055, -0.05], r: 0.055, part: "clothes", far: true },
+  // Arms: upper arm down to the elbow, forearm forward onto the lap.
+  { kind: "capsule", a: [-0.195, SH - 0.07, -0.05], b: [-0.215, SH - 0.33, 0.02], r: 0.045, part: "clothes" },
+  { kind: "capsule", a: [0.195, SH - 0.07, -0.05], b: [0.215, SH - 0.33, 0.02], r: 0.045, part: "clothes" },
+  { kind: "capsule", a: [-0.215, SH - 0.33, 0.02], b: [-0.15, 0.11, 0.25], r: 0.04, part: "clothes" },
+  { kind: "capsule", a: [0.215, SH - 0.33, 0.02], b: [0.15, 0.11, 0.25], r: 0.04, part: "clothes" },
+  // Thighs on the pan, shins down to the floor in front of the seat.
+  { kind: "capsule", a: [-0.09, 0.07, -0.02], b: [-0.1, 0.08, 0.4], r: 0.075, part: "trousers", far: true },
+  { kind: "capsule", a: [0.09, 0.07, -0.02], b: [0.1, 0.08, 0.4], r: 0.075, part: "trousers", far: true },
+  { kind: "capsule", a: [-0.1, 0.06, 0.42], b: [-0.1, -0.4, 0.45], r: 0.055, part: "trousers" },
+  { kind: "capsule", a: [0.1, 0.06, 0.42], b: [0.1, -0.4, 0.45], r: 0.055, part: "trousers" },
+  // Neck and head.
+  // Short, sturdy neck: from inside the torso top to just inside the head.
+  { kind: "capsule", a: [0, SH - 0.01, -0.035], b: [0, HEAD_UP - 0.085, -0.012], r: 0.052, part: "skin" },
+  { kind: "sphere", c: [0, HEAD_UP, 0], r: HEAD_RADIUS, scale: HEAD_SCALE, part: "skin", far: true },
+];
+
+/** Short hair: a slightly larger ellipsoid shifted up and back, so it shows on top and at the back only. */
+const SHORT_HAIR: Primitive = {
+  kind: "sphere",
+  c: [0, HEAD_UP + 0.016, -0.014],
+  r: HEAD_RADIUS * 1.04,
+  scale: [0.92, 1.05, 1.02],
+  part: "hair",
+  far: true,
+};
+/** Long hair: short hair plus a soft volume behind the head, ending just above the shoulders. */
+const LONG_HAIR: Primitive = {
+  kind: "capsule",
+  a: [0, HEAD_UP - 0.005, -0.045],
+  b: [0, SH + 0.07, -0.07],
+  r: 0.062,
+  scale: [1.2, 1, 0.75],
+  part: "hair",
+  far: true,
+};
+
+/** Body primitives for a hair style (0 short, 1 long, 2 none), in the local frame at REFERENCE_STATURE. */
+export function bodyPrimitives(hairStyle: number): Primitive[] {
+  if (hairStyle === 2) return BODY;
+  if (hairStyle === 1) return [...BODY, SHORT_HAIR, LONG_HAIR];
+  return [...BODY, SHORT_HAIR];
+}
+
+/** Bounding sphere of every body primitive in the local frame (for fast ray rejection). */
+export const BODY_BOUNDS = { c: [0, 0.2, 0.15] as Vec3, r: 0.85 };
+
+/** Placement of a person: local → world is T(origin) · Ry(yaw) · Rx(lean) · S(scale). */
+export interface Placement {
+  origin: Vec3;
+  /** World yaw (seat facing + personal turn) and forward lean, radians. */
+  yaw: number;
+  lean: number;
+  /** Uniform scale = stature / REFERENCE_STATURE. */
+  scale: number;
+}
+
+export function placementOf(seat: Seat, p: Person): Placement {
   return {
-    head: [x + fx * forward, seatTop + headUp * Math.cos(p.lean), z + fz * forward],
-    headRadius: HEAD_RADIUS,
-    torso: { x, z, y0: seatTop, y1: seatTop + SITTING_SHOULDER_RATIO * p.stature, radius: TORSO_RADIUS },
+    origin: [seat.position[0], seat.position[1] + SEAT_HEIGHT, seat.position[2]],
+    yaw: seat.facing + p.yaw,
+    lean: p.lean,
+    scale: p.stature / REFERENCE_STATURE,
   };
+}
+
+/** Local point → world point for a placement (used for bounds and tests). */
+export function toWorld(pl: Placement, v: Vec3): Vec3 {
+  const [x, y0, z0] = v.map((c) => c * pl.scale) as Vec3;
+  // Rotate about x by lean (positive tilts +y toward +z), then about y by yaw.
+  const y = y0 * Math.cos(pl.lean) - z0 * Math.sin(pl.lean);
+  const z = y0 * Math.sin(pl.lean) + z0 * Math.cos(pl.lean);
+  const cy = Math.cos(pl.yaw);
+  const sy = Math.sin(pl.yaw);
+  return [pl.origin[0] + x * cy + z * sy, pl.origin[1] + y, pl.origin[2] - x * sy + z * cy];
+}
+
+/** World direction → local direction (inverse rotation and scale), for ray tests. */
+export function toLocalDir(pl: Placement, d: Vec3): Vec3 {
+  const cy = Math.cos(pl.yaw);
+  const sy = Math.sin(pl.yaw);
+  // Inverse yaw.
+  const x1 = d[0] * cy - d[2] * sy;
+  const z1 = d[0] * sy + d[2] * cy;
+  // Inverse lean.
+  const y2 = d[1] * Math.cos(pl.lean) + z1 * Math.sin(pl.lean);
+  const z2 = -d[1] * Math.sin(pl.lean) + z1 * Math.cos(pl.lean);
+  return [x1 / pl.scale, y2 / pl.scale, z2 / pl.scale];
+}
+
+export function toLocalPoint(pl: Placement, p: Vec3): Vec3 {
+  return toLocalDir(pl, [p[0] - pl.origin[0], p[1] - pl.origin[1], p[2] - pl.origin[2]]);
 }
 
 /** Eye point of a seat for the viewer (seat floor + EYE_HEIGHT). */

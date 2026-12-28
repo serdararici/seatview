@@ -23,6 +23,9 @@ import { boothParts } from "./boothGeometry";
 import { circleOutline, flatShape, mergePrisms } from "./geometry";
 import { stoneGrainTexture } from "./scenery/textures";
 
+/** Visible on the default layer and on the sight-line mask layer (2). */
+const OCCLUDER_MASK = (1 << 0) | (1 << 2);
+
 /** The ground inside the bowl sits this far below y = 0 so solid bottoms never z-fight with it. */
 const GROUND_Y = -0.01;
 
@@ -96,27 +99,27 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
         </mesh>
       )}
       {geo.wall && (
-        <mesh geometry={geo.wall} receiveShadow castShadow>
+        <mesh geometry={geo.wall} receiveShadow castShadow layers-mask={OCCLUDER_MASK}>
           <meshStandardMaterial color={colors.wall} map={grain} roughness={0.9} />
         </mesh>
       )}
       {geo.hedge && (
-        <mesh geometry={geo.hedge} receiveShadow>
+        <mesh geometry={geo.hedge} receiveShadow layers-mask={OCCLUDER_MASK}>
           <meshStandardMaterial color={colors.hedge} roughness={1} />
         </mesh>
       )}
       {geo.booth.body && (
-        <mesh geometry={geo.booth.body} receiveShadow castShadow>
+        <mesh geometry={geo.booth.body} receiveShadow castShadow layers-mask={OCCLUDER_MASK}>
           <meshStandardMaterial color={colors.booth} map={grain} roughness={0.85} />
         </mesh>
       )}
       {geo.booth.opening && (
-        <mesh geometry={geo.booth.opening}>
+        <mesh geometry={geo.booth.opening} layers-mask={OCCLUDER_MASK}>
           <meshStandardMaterial color={colors.boothOpening} roughness={0.4} />
         </mesh>
       )}
       {geo.booth.desks && (
-        <mesh geometry={geo.booth.desks}>
+        <mesh geometry={geo.booth.desks} layers-mask={OCCLUDER_MASK}>
           <meshStandardMaterial color={colors.boothDesk} roughness={0.7} />
         </mesh>
       )}

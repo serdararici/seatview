@@ -1,16 +1,34 @@
 // Sight line check: how much of the performance area a seat can see.
 // Pure math (no React or Three.js). Meters and radians.
 //
-// From the seated eye, rays go to a grid of points on the stage: 5 across the
-// stage width, 3 deep from the front edge, each at floor, waist and head
-// height (45 rays). A ray is blocked by the first thing it hits:
-//   people in front (head sphere and torso cylinder), stage columns, the
+// From the seated eye, rays go to a grid of points on the stage: 7 across the
+// stage width, 4 deep from the front edge, each at floor, waist and head
+// height (84 rays). Rays are weighted toward where performers stand: the
+// center of the stage, the front part, waist and head height. A ray is blocked
+// by the first thing it hits:
+//   people in front (the same capsules and spheres the 3D people are built
+//   from: head, hair, neck, shoulders, torso, arms, legs), stage columns, the
 //   underside of the stage roof, the LED screens, the technical booth and the
 //   low wall and hedge between the tiers.
 // Not included (yet): seat backs, the stage truss and lights, the terrace
 // steps themselves. Row heights are estimates, so the result is an estimate.
 
-import { type AudienceMode, eyeOf, type Person, personAt, personShape, type PersonShape, seatInFront, TALL_STATURE } from "./audience";
+import {
+  type AudienceMode,
+  BODY_BOUNDS,
+  bodyPrimitives,
+  eyeOf,
+  type Person,
+  personAt,
+  type Placement,
+  placementOf,
+  type Primitive,
+  seatInFront,
+  TALL_STATURE,
+  toLocalDir,
+  toLocalPoint,
+  toWorld,
+} from "./audience";
 import { boothPrism, prismContains, type SectorPrism, walkwayParts } from "./layout/amphitheaterLayout";
 import { ROOF_FASCIA, roofHalfWidthAt } from "./layout/scenery";
 import type { Seat, Vec3, VenueConfig } from "./types";
@@ -19,40 +37,56 @@ export type Occluder = "person" | "tallPerson" | "column" | "roof" | "screen" | 
 export type SightLevel = "clear" | "partial" | "restricted";
 
 export interface SightResult {
-  /** Share of rays that reach the stage, 0..1. */
+  /** Weighted share of rays that reach the stage, 0..1. */
   visible: number;
   level: SightLevel;
   /** Occluder that blocks the most rays, or null if nothing blocks. */
   mainReason: Occluder | null;
-  /** Blocked rays per occluder (first hit along each ray). */
+  /** Blocked weight per occluder (first hit along each ray), as a share of the total weight. */
   blocked: Partial<Record<Occluder, number>>;
   rays: number;
 }
 
-/** Grid of the performance area: points across, rows deep, heights above the stage floor. */
-const GRID_ACROSS = 5;
-/** Depths behind the stage front edge, m (the front half of a 14 m deep stage). */
-const GRID_DEPTHS = [1.5, 4.5, 7.5];
-/** Floor (just above it), waist and head height of a standing performer, m (estimate). */
-const GRID_HEIGHTS = [0.05, 1.0, 1.7];
+/** Grid of the performance area. */
+const GRID_ACROSS = 7;
+/** Depths behind the stage front edge, m, and their weights (performers mostly stand in front). */
+const GRID_DEPTHS = [1.5, 3, 5, 7.5];
+const DEPTH_WEIGHTS = [1, 1, 0.75, 0.45];
+/** Floor (just above it), waist and head height of a standing performer, m (estimate), and weights. */
+const GRID_HEIGHTS = [0.05, 1.0, 1.6];
+const HEIGHT_WEIGHTS = [0.6, 1, 1.2];
+/** Spread of the across-stage weight around the center line, m (estimate: performers stay near the middle). */
+const CENTER_SIGMA = 4;
 /** Distance kept from the stage sides for the grid, m. */
-const GRID_SIDE_MARGIN = 2;
+const GRID_SIDE_MARGIN = 1.5;
 
 /** Visible share at or above which a seat counts as clear, and as partial. */
 export const CLEAR_FROM = 0.85;
 export const PARTIAL_FROM = 0.5;
 
+/** Radius difference below which a seat counts as being in the viewer's own row, m. */
+const SAME_ROW_TOLERANCE = 0.2;
+
 /** Step of the ray march through the booth and wall prisms, m. */
 const MARCH_STEP = 0.25;
 
-/** Points on the performance area the rays aim at. */
-export function stageTargets(venue: VenueConfig): Vec3[] {
+export interface StageTarget {
+  p: Vec3;
+  /** Weight of this ray in the visible share. */
+  w: number;
+}
+
+/** Weighted points on the performance area the rays aim at. */
+export function stageTargets(venue: VenueConfig): StageTarget[] {
   const { position, width, height } = venue.stage;
   const [cx, , front] = position;
-  const out: Vec3[] = [];
+  const out: StageTarget[] = [];
   for (let i = 0; i < GRID_ACROSS; i++) {
-    const x = cx - width / 2 + GRID_SIDE_MARGIN + ((width - 2 * GRID_SIDE_MARGIN) * i) / (GRID_ACROSS - 1);
-    for (const d of GRID_DEPTHS) for (const h of GRID_HEIGHTS) out.push([x, height + h, front - d]);
+    const dx = -width / 2 + GRID_SIDE_MARGIN + ((width - 2 * GRID_SIDE_MARGIN) * i) / (GRID_ACROSS - 1);
+    const wx = Math.exp(-(dx * dx) / (2 * CENTER_SIGMA * CENTER_SIGMA));
+    GRID_DEPTHS.forEach((d, j) =>
+      GRID_HEIGHTS.forEach((h, k) => out.push({ p: [cx + dx, height + h, front - d], w: wx * DEPTH_WEIGHTS[j] * HEIGHT_WEIGHTS[k] })),
+    );
   }
   return out;
 }
@@ -100,19 +134,22 @@ export function sightline(
   index: number,
   mode: AudienceMode,
   prepared: StaticOccluders = staticOccluders(venue),
-  people?: { shape: PersonShape; tall: boolean }[],
+  people?: Occupant[],
 ): SightResult {
   const eye = eyeOf(seats[index]);
   const targets = stageTargets(venue);
   const crowd = people ?? peopleBetween(venue, seats, index, mode);
   const blocked: Partial<Record<Occluder, number>> = {};
   let visible = 0;
+  let total = 0;
 
   for (const t of targets) {
-    const hit = firstHit(venue, eye, t, prepared, crowd);
-    if (hit === null) visible++;
-    else blocked[hit] = (blocked[hit] ?? 0) + 1;
+    total += t.w;
+    const hit = firstHit(venue, eye, t.p, prepared, crowd);
+    if (hit === null) visible += t.w;
+    else blocked[hit] = (blocked[hit] ?? 0) + t.w;
   }
+  for (const k of Object.keys(blocked) as Occluder[]) blocked[k] = blocked[k]! / total;
   let mainReason: Occluder | null = null;
   let most = 0;
   for (const [k, n] of Object.entries(blocked) as [Occluder, number][]) {
@@ -121,8 +158,26 @@ export function sightline(
       mainReason = k;
     }
   }
-  const share = visible / targets.length;
+  const share = visible / total;
   return { visible: share, level: levelOf(share), mainReason, blocked, rays: targets.length };
+}
+
+/** A seated person as an occluder: placement, primitives and a world bounding sphere. */
+export interface Occupant {
+  placement: Placement;
+  prims: Primitive[];
+  tall: boolean;
+  bound: { c: Vec3; r: number };
+}
+
+export function occupantOf(seat: Seat, p: Person): Occupant {
+  const placement = placementOf(seat, p);
+  return {
+    placement,
+    prims: bodyPrimitives(p.hairStyle),
+    tall: p.tall,
+    bound: { c: toWorld(placement, BODY_BOUNDS.c), r: BODY_BOUNDS.r * placement.scale },
+  };
 }
 
 /**
@@ -130,28 +185,24 @@ export function sightline(
  * stage than the viewer and not farther away than the stage itself. Pass the
  * precomputed crowd (`everyone[i]` = person on seat i) when checking many seats.
  */
-export function peopleBetween(
-  venue: VenueConfig,
-  seats: Seat[],
-  index: number,
-  mode: AudienceMode,
-  everyone?: Person[],
-): { shape: PersonShape; tall: boolean }[] {
+export function peopleBetween(venue: VenueConfig, seats: Seat[], index: number, mode: AudienceMode, everyone?: Person[]): Occupant[] {
   if (mode === "empty") return [];
   const eye = eyeOf(seats[index]);
   const rEye = Math.hypot(eye[0], eye[2]);
   const { position, width } = venue.stage;
   const reach = Math.hypot(position[0] - eye[0], position[2] - eye[2]) + width / 2;
   const front = mode === "tall" ? seatInFront(seats, index) : null;
-  const out: { shape: PersonShape; tall: boolean }[] = [];
+  const out: Occupant[] = [];
   for (let i = 0; i < seats.length; i++) {
     if (i === index) continue; // the viewer's own seat is always empty
     const s = seats[i];
-    if (Math.hypot(s.position[0], s.position[2]) >= rEye) continue;
+    // Only rows closer to the stage: the viewer's own row has the same radius
+    // (allow for float rounding), so require at least SAME_ROW_TOLERANCE less.
+    if (Math.hypot(s.position[0], s.position[2]) > rEye - SAME_ROW_TOLERANCE) continue;
     if (Math.hypot(s.position[0] - eye[0], s.position[2] - eye[2]) > reach) continue;
     const base = everyone?.[i] ?? personAt(s, i);
     const p = i === front ? { ...base, stature: TALL_STATURE, tall: true, lean: 0 } : base;
-    out.push({ shape: personShape(s, p), tall: p.tall });
+    out.push(occupantOf(s, p));
   }
   return out;
 }
@@ -162,7 +213,7 @@ function firstHit(
   eye: Vec3,
   target: Vec3,
   occ: StaticOccluders,
-  crowd: { shape: PersonShape; tall: boolean }[],
+  crowd: Occupant[],
 ): Occluder | null {
   const d: Vec3 = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
   let best = Infinity;
@@ -175,16 +226,75 @@ function firstHit(
   };
 
   for (const p of crowd) {
-    const k: Occluder = p.tall ? "tallPerson" : "person";
-    consider(raySphere(eye, d, p.shape.head, p.shape.headRadius), k);
-    const tor = p.shape.torso;
-    consider(rayVerticalCylinder(eye, d, tor.x, tor.z, tor.radius, tor.y0, tor.y1), k);
+    // Cheap rejection first: most people are nowhere near the ray.
+    const tb = raySphere(eye, d, p.bound.c, p.bound.r);
+    if (tb === null || tb > 1 || tb > best) continue;
+    consider(rayBody(eye, d, p), p.tall ? "tallPerson" : "person");
   }
   for (const c of occ.columns) consider(rayVerticalCylinder(eye, d, c.x, c.z, c.r, 0, c.top), "column");
   if (occ.roof) consider(rayRoof(venue, eye, d, occ.roof.y), "roof");
   for (const s of occ.screens) consider(rayRect(eye, d, s), "screen");
   for (const { prism, kind: k } of occ.prisms) consider(rayPrismMarch(eye, d, prism), k);
   return kind;
+}
+
+/** Ray vs a person's body primitives (in the person's local frame); smallest t or null. */
+function rayBody(o: Vec3, d: Vec3, p: Occupant): number | null {
+  const ol = toLocalPoint(p.placement, o);
+  const dl = toLocalDir(p.placement, d);
+  let best: number | null = null;
+  for (const prim of p.prims) {
+    const s = prim.scale ?? [1, 1, 1];
+    // An axis-aligned scale is a linear map: dividing by it keeps the ray parameter t.
+    const os: Vec3 = [ol[0] / s[0], ol[1] / s[1], ol[2] / s[2]];
+    const ds: Vec3 = [dl[0] / s[0], dl[1] / s[1], dl[2] / s[2]];
+    const t =
+      prim.kind === "sphere"
+        ? raySphere(os, ds, [prim.c[0] / s[0], prim.c[1] / s[1], prim.c[2] / s[2]], prim.r)
+        : rayCapsule(os, ds, [prim.a[0] / s[0], prim.a[1] / s[1], prim.a[2] / s[2]], [prim.b[0] / s[0], prim.b[1] / s[1], prim.b[2] / s[2]], prim.r);
+    if (t !== null && t > 0 && (best === null || t < best)) best = t;
+  }
+  return best;
+}
+
+/**
+ * Ray (o + t·d) vs capsule from a to b with radius r: smallest t, or null.
+ * After Inigo Quilez's capsule intersection, with d normalized internally.
+ */
+function rayCapsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: number): number | null {
+  const len = Math.hypot(d[0], d[1], d[2]);
+  const rd: Vec3 = [d[0] / len, d[1] / len, d[2] / len];
+  const ba: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const oa: Vec3 = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+  const dot = (u: Vec3, v: Vec3) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const baba = dot(ba, ba);
+  const bard = dot(ba, rd);
+  const baoa = dot(ba, oa);
+  const rdoa = dot(rd, oa);
+  const oaoa = dot(oa, oa);
+  const A = baba - bard * bard;
+  const B = baba * rdoa - baoa * bard;
+  const C = baba * oaoa - baoa * baoa - r * r * baba;
+  const h = B * B - A * C;
+  if (h >= 0 && A > 1e-12) {
+    const t = (-B - Math.sqrt(h)) / A;
+    const y = baoa + t * bard;
+    if (y > 0 && y < baba) return t / len; // body of the capsule
+  }
+  // End caps: the sphere at the nearer end.
+  for (const c of [a, b]) {
+    const oc: Vec3 = [o[0] - c[0], o[1] - c[1], o[2] - c[2]];
+    const bb = dot(rd, oc);
+    const cc = dot(oc, oc) - r * r;
+    const hh = bb * bb - cc;
+    if (hh > 0) {
+      const t = -bb - Math.sqrt(hh);
+      const y = baoa + t * bard;
+      // Accept the cap only on its own side of the cylinder part.
+      if ((c === a && y <= 0) || (c === b && y >= baba)) return t / len;
+    }
+  }
+  return null;
 }
 
 /** Ray (o + t·d) vs sphere: smallest t, or null. */

@@ -22,6 +22,7 @@ import Audience from "./Audience";
 import { BlockLabelButtons, createLabelStore, LabelTracker, labelOrder } from "./BlockLabels";
 import CameraRig from "./CameraRig";
 import DebugProbe from "./DebugProbe";
+import MaskProbe from "./MaskProbe";
 import EndBlocks from "./EndBlocks";
 import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
 import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
@@ -155,6 +156,19 @@ export default function SeatScene({ venue, seats }: Props) {
   };
   const labelsOn = (view === "overview" || view === "top") && !finderOpen;
 
+  // Near (detailed) people around the seat: the seat the camera last arrived
+  // at plus the current target. During a move both stay detailed; the old one
+  // is dropped only on arrival, when the camera is already far from it, so
+  // the switch between models is never seen up close.
+  const target = seat ? selected : null;
+  const [arrived, setArrived] = useState<number | null>(null);
+  const targetRef = useRef(target);
+  useEffect(() => {
+    targetRef.current = target;
+  });
+  const onArrive = useCallback(() => setArrived(targetRef.current), []);
+  const nearCenters = useMemo(() => [...new Set([arrived, target].filter((n): n is number => n !== null))], [arrived, target]);
+
   // On phones the breadcrumb scrolls sideways: keep its last (current) item in view.
   const crumbs = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -203,16 +217,17 @@ export default function SeatScene({ venue, seats }: Props) {
           detail={q.seatDetail}
           focusBlock={view === "block" ? blockId : null}
         />
-        <Audience seats={seats} viewerIndex={seat ? selected : null} mode={crowd} lowDetail={quality === "low"} />
+        <Audience seats={seats} viewerIndex={seat ? selected : null} mode={crowd} nearCenters={nearCenters} lowDetail={quality === "low"} />
         <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} />
-        <ViewCamera venue={venue} view={view} block={block} seat={seat} onCut={onCut} sheetHeight={seat ? sheetHeight : 0} />
+        <ViewCamera venue={venue} view={view} block={block} seat={seat} onCut={onCut} onArrive={onArrive} sheetHeight={seat ? sheetHeight : 0} />
         {q.postprocessing && (
           // Post-processing renders to its own buffer, so tone mapping runs as
           // the last effect (the renderer's own tone mapping is bypassed).
           <EffectComposer multisampling={4}>
             <Bloom
               intensity={light === "evening" ? 0.8 : 0.15}
-              luminanceThreshold={light === "evening" ? 0.9 : 1.1}
+              // High enough that lit faces and clothes in the front rows do not bloom.
+              luminanceThreshold={light === "evening" ? 1.05 : 1.15}
               luminanceSmoothing={0.2}
               mipmapBlur
             />
@@ -220,6 +235,7 @@ export default function SeatScene({ venue, seats }: Props) {
           </EffectComposer>
         )}
         <DebugProbe quality={quality} />
+        <MaskProbe venue={venue} seats={seats} />
       </Canvas>
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}
@@ -335,7 +351,7 @@ function SeatCard({ venue, seats, index, isSample, crowd, onCrowd, onAnother, on
   const [shared, setShared] = useState<"idle" | "copied" | "failed">("idle");
   const seat = seats[index];
   const info = seatViewInfo(venue, seat);
-  // Sight line for this seat and audience (45 rays; a few ms).
+  // Sight line for this seat and audience (84 weighted rays; a few ms).
   const sight = useMemo(() => sightline(venue, seats, index, crowd), [venue, seats, index, crowd]);
   const block = venue.blocks.find((b) => b.id === seat.blockId)!;
 
@@ -409,7 +425,8 @@ function SeatCard({ venue, seats, index, isSample, crowd, onCrowd, onAnother, on
         <p>
           <span className={styles.sightLabel}>Sahne görüşü:</span>{" "}
           <strong className={styles[`sight_${sight.level}`]}>{SIGHT_LABEL[sight.level]}</strong>
-          {sight.mainReason && <span className={styles.sightReason}> ({REASON_LABEL[sight.mainReason]})</span>}
+          {/* A reason only when the view is not clear. */}
+          {sight.mainReason && sight.level !== "clear" && <span className={styles.sightReason}> ({REASON_LABEL[sight.mainReason]})</span>}
         </p>
         <p className={styles.sightNote}>
           Sahnenin yaklaşık %{Math.round(sight.visible * 100)} kadarı görünüyor; tahmini, çünkü sıra yükseklikleri ölçülmedi.
@@ -454,6 +471,7 @@ function ViewCamera({
   block,
   seat,
   onCut,
+  onArrive,
   sheetHeight,
 }: {
   venue: VenueConfig;
@@ -461,6 +479,7 @@ function ViewCamera({
   block: BlockConfig | null;
   seat: Seat | null;
   onCut: () => void;
+  onArrive: () => void;
   sheetHeight: number;
 }) {
   const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
@@ -488,7 +507,7 @@ function ViewCamera({
     else cam.clearViewOffset();
   });
 
-  return <CameraRig pose={pose} mode={mode === "seat" ? "seat" : "orbit"} heightAt={heightAt} ceilingAt={ceilingAt} onCut={onCut} />;
+  return <CameraRig pose={pose} mode={mode === "seat" ? "seat" : "orbit"} heightAt={heightAt} ceilingAt={ceilingAt} onCut={onCut} onArrive={onArrive} />;
 }
 
 /** "L" → "L blok", "C Sağ" → "C Sağ blok"; word labels ("Loca Önü", "Protokol") stay as they are. */

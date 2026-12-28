@@ -14,6 +14,9 @@ import type { StageRoofConfig, VenueConfig } from "@/engine/types";
 import { colors, crowdPalette, type LightMode, scenePalettes } from "@/theme";
 import { roofRibTexture, roughStoneTexture, screenTexture } from "./textures";
 
+/** Visible on the default layer and on the sight-line mask layer (2). */
+const OCCLUDER_MASK = (1 << 0) | (1 << 2);
+
 
 interface Props {
   venue: VenueConfig;
@@ -72,16 +75,16 @@ export default function StageSet({ venue, mode, beams }: Props) {
   return (
     <group>
       {/* Roof: ribbed slopes on top, dark underside. */}
-      <mesh geometry={res.roof.top} castShadow receiveShadow>
+      <mesh geometry={res.roof.top} castShadow receiveShadow layers-mask={OCCLUDER_MASK}>
         <meshStandardMaterial color={roof.color} map={res.ribs} roughness={0.45} metalness={0.35} />
       </mesh>
-      <mesh geometry={res.roof.under}>
+      <mesh geometry={res.roof.under} layers-mask={OCCLUDER_MASK}>
         <meshStandardMaterial color="#8a8e91" roughness={0.9} side={THREE.DoubleSide} />
       </mesh>
 
       {/* Black round columns from the ground to the underside of the roof. */}
       {s.columns.positions.map(([x, z], i) => (
-        <mesh key={i} position={[x, (roof.eaveHeight - FASCIA) / 2, z]} castShadow>
+        <mesh key={i} position={[x, (roof.eaveHeight - FASCIA) / 2, z]} castShadow layers-mask={OCCLUDER_MASK}>
           <cylinderGeometry args={[s.columns.radius, s.columns.radius, roof.eaveHeight - FASCIA, 14]} />
           <meshStandardMaterial color={colors.column} roughness={0.5} metalness={0.4} />
         </mesh>
@@ -146,7 +149,7 @@ export default function StageSet({ venue, mode, beams }: Props) {
             <pointLight key={x} position={[x, roof.eaveHeight - FASCIA - 3.5, frontZ - 6]} color="#ffe9d0" intensity={150} distance={30} decay={2} />
           ))}
           {/* Spill onto the front rows (C row 1 is about 16 m from the arc center). */}
-          <SpotFrom position={[0, sourceY, truss.z]} target={[0, 0.5, 17]} color="#ffd9a8" intensity={1800} angle={0.95} />
+          <SpotFrom position={[0, sourceY, truss.z]} target={[0, 0.5, 17]} color="#ffd9a8" intensity={520} angle={0.8} />
         </>
       )}
 
@@ -159,7 +162,7 @@ export default function StageSet({ venue, mode, beams }: Props) {
       {/* LED screens on poles beside the stage. */}
       {s.screens.map((sc, i) => (
         <group key={i} position={sc.center} rotation-y={sc.yaw}>
-          <mesh position={[0, 0, -0.18]}>
+          <mesh position={[0, 0, -0.18]} layers-mask={OCCLUDER_MASK}>
             <boxGeometry args={[sc.width + 0.4, sc.height + 0.4, 0.3]} />
             <meshStandardMaterial color="#0c0c0c" roughness={0.6} />
           </mesh>

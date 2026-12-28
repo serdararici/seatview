@@ -91,8 +91,9 @@ export const touchTarget = 44;
  * engine/audience.ts: 10 clothes, 5 hair, 4 skin colors.
  */
 export const crowdPalette = {
-  clothes: ["#2b3a55", "#7a2e2e", "#e8e4dc", "#3c5a3a", "#1f1f22", "#a8763e", "#5b6f8f", "#b84a62", "#d9c36a", "#6a5a80"],
-  hair: ["#1b1512", "#3a2618", "#6b4a2b", "#a88a5c", "#8c8c8c"],
+  // Natural evening clothes and hair (no saturated toy colors).
+  clothes: ["#2b3a55", "#6b2a2a", "#e2ddd3", "#3c5a3a", "#1f1f22", "#8a6a45", "#5b6f8f", "#9c4a5a", "#c9b37a", "#55506a"],
+  hair: ["#16110d", "#2b1d14", "#4a3222", "#6e5136", "#8f8a84"],
   skin: ["#f0c9a8", "#d9a77f", "#b07c56", "#7d5238"],
   trousers: ["#1d2330", "#2c2a28", "#3d4a5c", "#5a5248"],
   /** Shirts of the stand-in performers on stage. */

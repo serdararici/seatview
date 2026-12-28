@@ -20,8 +20,8 @@ export const CAMERA_FOV = 60;
 /** Seated eye height above the row floor, in meters (see engine/audience.ts for the source). */
 export { EYE_HEIGHT } from "@/engine/audience";
 
-/** Extra horizontal reach on portrait screens (1.7 = the outer ends of the stands may crop). */
-const PORTRAIT_CROP = 1.7;
+/** Extra horizontal reach on portrait screens (1.25 = the outer ends may crop slightly; every block stays in frame). */
+const PORTRAIT_CROP = 1.25;
 
 /** Extra room around the venue in the framed views (1.1 = 10 % margin). */
 const FRAME_MARGIN = 1.1;

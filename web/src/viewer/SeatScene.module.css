@@ -200,25 +200,50 @@
   overflow: hidden;
 }
 
+/* Thin line from a moved label back to its block (drawn from the anchor). */
+.leader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1.5px;
+  background: var(--color-end-block);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* The button is an invisible 44 px touch area; the badge inside is what shows. */
 .label {
   position: absolute;
   top: 0;
   left: 0;
+  display: grid;
+  place-items: center;
   min-width: var(--touch-target);
   min-height: var(--touch-target);
-  padding: 0 var(--space-sm);
+  padding: 0;
   border: 0;
-  border-bottom: 3px solid var(--color-line);
-  background: var(--color-end-block);
-  color: var(--color-paint);
-  font: 800 1.35rem/1 var(--font-numeral);
-  white-space: nowrap;
+  background: none;
   pointer-events: auto;
   cursor: pointer;
   will-change: transform;
 }
 
-.label:hover {
+.labelBadge {
+  display: grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.3rem;
+  border-bottom: 2px solid var(--color-line);
+  background: var(--color-end-block);
+  color: var(--color-paint);
+  font: 800 1.125rem/1 var(--font-numeral);
+  white-space: nowrap;
+}
+
+.label:hover .labelBadge,
+.label:focus-visible .labelBadge {
   background: var(--color-limestone);
   border-bottom-color: var(--color-paint);
 }
@@ -565,9 +590,6 @@
     padding: var(--space-md) var(--space-lg) calc(var(--space-md) + env(safe-area-inset-bottom));
   }
 
-  .label {
-    font-size: 1.15rem;
-  }
 }
 
 /* Covers a camera jump with a short fade when the user prefers reduced motion
