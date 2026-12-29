@@ -1,24 +1,18 @@
 "use client";
 
-// All seats as instanced meshes: plastic shell seats (one draw call), a soft
-// contact shadow under each (one draw call), and an invisible box per seat
-// used only for clicking (cheap raycasts). Clicking reports the seat index.
-// People are not raycast themselves: an occupied seat's box grows to the
-// height of the seated person (head included) and forward over the knees, so
-// a click on someone's head picks that person's seat, not one in the next row.
+// All seats as instanced meshes: plastic shell seats (one draw call) and a
+// soft contact shadow under each (one draw call). Picking (which seat is under
+// the pointer) is done by SeatPicker with the engine's ray test, not here.
 //
 // Colors: hover and selection repaint only the seats that changed (two or
 // three instances), never the whole buffer of 4,000+ seats.
 
-import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Seat } from "@/engine/types";
 import { colors } from "@/theme";
-import { contactShadowTexture, SEAT_HIT_SIZE, shellSeatGeometry } from "./seatGeometry";
+import { contactShadowTexture, shellSeatGeometry } from "./seatGeometry";
 
-/** Pointer travel (px) above which a press counts as a drag, not a click. */
-const CLICK_TOLERANCE_PX = 5;
 /** Side of the square contact shadow under a seat, in meters. */
 const SHADOW_SIZE = 0.62;
 
@@ -30,28 +24,20 @@ interface Props {
   /** Seat shell color from the venue data. */
   seatColor: string;
   selected: number | null;
-  onSelect: (index: number) => void;
+  /** Seat under the mouse (from SeatPicker), or null. */
+  hovered: number | null;
   /** Arc segments of the seat back (lower on weak devices). */
   detail: number;
   /** When set, seats of other blocks are dimmed so this block stands out. */
   focusBlock: string | null;
-  /** Per seat: top of the seated person's head above the floor point (m), 0 when empty. */
-  occupantTop: Float32Array;
-  /** Mouse hover (not touch): the seat under the pointer and the pointer position, or null. */
-  onHover?: (index: number | null, x: number, y: number) => void;
 }
-
-/** Click box of an occupied seat: depth (m) and forward shift of its center (knees reach forward). */
-const OCCUPIED_HIT_DEPTH = 0.6;
-const OCCUPIED_HIT_FORWARD = 0.1;
 
 /** Brightness of seats outside the focused block. */
 const DIMMED = 0.45;
 
-export default function SeatInstances({ seats, seatColor, selected, onSelect, detail, focusBlock, occupantTop, onHover }: Props) {
+export default function SeatInstances({ seats, seatColor, selected, hovered: hoveredProp, detail, focusBlock }: Props) {
   const shells = useRef<THREE.InstancedMesh>(null);
   const shadows = useRef<THREE.InstancedMesh>(null);
-  const hits = useRef<THREE.InstancedMesh>(null);
   const hovered = useRef<number | null>(null);
   const painted = useRef<{ hovered: number | null; selected: number | null }>({ hovered: null, selected: null });
 
@@ -87,34 +73,14 @@ export default function SeatInstances({ seats, seatColor, selected, onSelect, de
       o.updateMatrix();
       shadows.current?.setMatrixAt(i, o.matrix);
     });
+    // Instance i is seat i (for the pick check, viewer/PickProbe).
+    if (shells.current) shells.current.userData.seatOf = seats.map((_, i) => i);
     for (const m of [shells.current, shadows.current]) {
       if (!m) continue;
       m.instanceMatrix.needsUpdate = true;
       m.computeBoundingSphere(); // needed for correct raycasting/culling of instances
     }
   }, [seats]);
-
-  // Click boxes: the seat alone, or seat plus seated person (see the header).
-  useLayoutEffect(() => {
-    const m = hits.current;
-    if (!m) return;
-    const o = new THREE.Object3D();
-    const [, h0, d0] = SEAT_HIT_SIZE;
-    seats.forEach((s, i) => {
-      const top = occupantTop[i] ?? 0;
-      const height = Math.max(h0, top);
-      const occupied = top > 0;
-      const forward = occupied ? OCCUPIED_HIT_FORWARD : 0;
-      o.rotation.set(0, s.facing, 0);
-      o.scale.set(1, height / h0, occupied ? OCCUPIED_HIT_DEPTH / d0 : 1);
-      // Local +z is the facing direction; facing is measured from +z toward +x.
-      o.position.set(s.position[0] + forward * Math.sin(s.facing), s.position[1] + height / 2, s.position[2] + forward * Math.cos(s.facing));
-      o.updateMatrix();
-      m.setMatrixAt(i, o.matrix);
-    });
-    m.instanceMatrix.needsUpdate = true;
-    m.computeBoundingSphere();
-  }, [seats, occupantTop]);
 
   // Full repaint when the seat list, base color or focused block changes. The
   // whole buffer must be uploaded: pending single-seat update ranges would
@@ -160,27 +126,12 @@ export default function SeatInstances({ seats, seatColor, selected, onSelect, de
     painted.current = want;
   }
 
-  // Pointer cursor follows the hover state; reset when unmounting.
-  useEffect(
-    () => () => {
-      document.body.style.cursor = "";
-    },
-    [],
-  );
-
-  const setHovered = (i: number | null) => {
-    if (hovered.current === i) return;
-    hovered.current = i;
-    document.body.style.cursor = i === null ? "" : "pointer";
+  // Hover changes (from SeatPicker): repaint the old and the new seat.
+  useLayoutEffect(() => {
+    hovered.current = hoveredProp;
     repaint();
-  };
-
-  const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    // Ignore the click that ends a drag (orbiting / looking around).
-    if (e.delta > CLICK_TOLERANCE_PX || e.instanceId === undefined) return;
-    e.stopPropagation();
-    onSelect(e.instanceId);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hoveredProp]);
 
   return (
     <group>
@@ -203,25 +154,6 @@ export default function SeatInstances({ seats, seatColor, selected, onSelect, de
         />
       </instancedMesh>
 
-      <instancedMesh
-        ref={hits}
-        args={[undefined, undefined, seats.length]}
-        onClick={handleClick}
-        onPointerMove={(e) => {
-          e.stopPropagation();
-          const i = e.instanceId ?? null;
-          setHovered(i);
-          if (e.nativeEvent.pointerType === "mouse") onHover?.(i, e.nativeEvent.clientX, e.nativeEvent.clientY);
-        }}
-        onPointerOut={() => {
-          setHovered(null);
-          onHover?.(null, 0, 0);
-        }}
-      >
-        <boxGeometry args={SEAT_HIT_SIZE} />
-        {/* Never drawn; only raycast against. */}
-        <meshBasicMaterial visible={false} />
-      </instancedMesh>
     </group>
   );
 }

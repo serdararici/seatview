@@ -1,8 +1,7 @@
 // "Kamera geçişi" (camera motion) setting, as plain functions.
-// - A choice the user saved always wins over the system setting.
-// - Without a saved choice the camera follows the system: it glides unless
-//   the device asks for reduced motion (prefers-reduced-motion), then it jumps.
-// - In that case a small notice offers to turn the motion on, after the first jump.
+// - On by default for everyone (the owner's decision: the camera flight is how
+//   the user keeps their bearings), also when the system asks for reduced motion.
+// - A choice the user saved in the settings menu always wins.
 // Storage access is guarded: private modes and blocked storage throw.
 
 export const MOTION_KEY = "seatview.cameraMotion";
@@ -34,12 +33,16 @@ export function writeMotionChoice(store: KeyValueStore | null, on: boolean): boo
   }
 }
 
-/** Whether camera moves are animated. */
-export function motionEnabled(saved: boolean | null, systemReduced: boolean): boolean {
-  return saved ?? !systemReduced;
+/** Whether camera moves are animated: the saved choice, else on. */
+export function motionEnabled(saved: boolean | null): boolean {
+  return saved ?? true;
 }
 
-/** Whether to show "Cihazında animasyonlar kapalı." (only when the system decided, after a jump, until dismissed). */
-export function showMotionNotice(saved: boolean | null, systemReduced: boolean, jumped: boolean, dismissed: boolean): boolean {
-  return saved === null && systemReduced && jumped && !dismissed;
+/** The browser's localStorage, or null where it is blocked. */
+export function browserStore(): KeyValueStore | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }

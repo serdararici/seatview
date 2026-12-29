@@ -5,10 +5,8 @@
 // - "seat" mode: the camera stays at the seat's eye point; dragging (or the
 //   arrow keys) turns the head within a limited range.
 // A new pose during a move redirects it from where the camera is, keeping its
-// speed. When `animate` is off (the "Kamera geçişi" setting, which follows
-// prefers-reduced-motion unless the user chose) the camera jumps and the
-// parent is told (onCut) so it can cover the jump with a short fade. Bumping
-// `replay` plays the last jump once as a move (after motion is turned on).
+// speed. When `animate` is off (the "Kamera geçişi" setting) the camera jumps
+// and the parent is told (onCut) so it can cover the jump with a short fade.
 
 import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -44,8 +42,6 @@ interface Props {
   mode: RigMode;
   /** Glide between poses (true) or jump (false). */
   animate: boolean;
-  /** Increment to replay the last jump as a move. */
-  replay: number;
   /** Highest solid surface at (x, z), for keeping moves clear of geometry. */
   heightAt: (x: number, z: number) => number;
   /** Lowest overhead surface at (x, z), e.g. the stage roof underside (Infinity if none). */
@@ -89,14 +85,7 @@ interface Move {
   movingFrames: number;
 }
 
-/** Where a jump started, so it can be replayed as a move. */
-interface Jump {
-  position: THREE.Vector3;
-  look: THREE.Vector3;
-  kind: MoveKind;
-}
-
-export default function CameraRig({ pose, kind, mode, animate, replay, heightAt, ceilingAt, onCut, onDepart, onArrive }: Props) {
+export default function CameraRig({ pose, kind, mode, animate, heightAt, ceilingAt, onCut, onDepart, onArrive }: Props) {
   const camera = useThree((s) => s.camera);
   const dom = useThree((s) => s.gl.domElement);
   const controls = useRef<OrbitControlsImpl>(null);
@@ -119,7 +108,6 @@ export default function CameraRig({ pose, kind, mode, animate, replay, heightAt,
   });
   // The pose the frame loop works with; changes only together with a move or jump.
   const active = useRef(pose);
-  const lastJump = useRef<Jump | null>(null);
 
   // Start a move whenever the pose changes.
   useLayoutEffect(() => {
@@ -134,7 +122,6 @@ export default function CameraRig({ pose, kind, mode, animate, replay, heightAt,
     if (first.current || !latest.current.animate) {
       // First render, or motion off: jump straight to the pose.
       if (!first.current) {
-        lastJump.current = { position: camera.position.clone(), look: currentLookPoint(), kind: k };
         logMove({ kind: "jump", planned: 0, seconds: 0, frames: 0, movingFrames: 0 });
         latest.current.onCut?.();
       }
@@ -151,19 +138,6 @@ export default function CameraRig({ pose, kind, mode, animate, replay, heightAt,
     // startMove, finishMove and the helpers only read refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pose, camera]);
-
-  // Replay the last jump once as a move (motion was just turned on).
-  useEffect(() => {
-    const j = lastJump.current;
-    if (replay === 0 || !j || move.current) return;
-    lastJump.current = null;
-    camera.position.copy(j.position);
-    camera.lookAt(j.look);
-    lookAt.current.copy(j.look);
-    if (controls.current) controls.current.enabled = false;
-    startMove(j.position, j.look, j.kind, new THREE.Vector3(...pose.target), 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replay]);
 
   /** Plans and starts a move from the given camera position and look point to the current pose. */
   function startMove(fromPos: THREE.Vector3, from: THREE.Vector3, k: MoveKind, target: THREE.Vector3, startSpeed: number) {

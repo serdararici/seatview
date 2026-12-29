@@ -4,8 +4,14 @@
 // on screen (positions from window.__seatviewPoint, ?debug=1), checks where
 // each click leads, which block letters show, the back buttons, browser Back
 // and Esc, and reports every camera move: kind, duration, frames with movement.
+// Also: the first-visit hint, the glow before a flight, the settings menu
+// (motion is on by default also under reduced motion) and the seat card
+// (phone strip: tap, swipe, Esc; desktop: "Detay").
 //
-//   node scripts/nav-check.mjs [origin]
+//   node scripts/nav-check.mjs [origin] [reduce|no-preference]
+//
+// The second argument runs only that motion preference, so the two halves can
+// run side by side.
 
 import puppeteer from "puppeteer-core";
 
@@ -34,7 +40,8 @@ async function open(device, motion) {
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: motion }]);
   await page.goto(`${venue}?debug=1`, { waitUntil: "load", timeout: 90000 });
   await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 60 && window.__seatviewPoint, { timeout: 90000 });
-  await sleep(800);
+  await page.waitForSelector('p[class*="hint"]', { timeout: 5000 }).catch(() => {}); // up once the scene runs smoothly
+  await sleep(300);
   return { page, context };
 }
 
@@ -67,8 +74,9 @@ const state = (page) =>
         const r = b.getBoundingClientRect();
         return { text: b.textContent.trim(), visible: r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 };
       }),
-      hint: document.querySelector('[role="status"]')?.textContent ?? null,
-      notice: Boolean([...document.querySelectorAll("p")].find((p) => p.textContent === "Cihazında animasyonlar kapalı.")),
+      hint: document.querySelector('p[class*="hint"]')?.textContent ?? null,
+      cardOpen: document.querySelector('section[aria-labelledby="seat-title"] [aria-expanded]')?.getAttribute("aria-expanded") === "true",
+      cardTop: document.querySelector('section[aria-labelledby="seat-title"]')?.getBoundingClientRect().top ?? null,
     };
   });
 
@@ -104,10 +112,11 @@ async function onCanvas(page, links, part = "head") {
   return null;
 }
 
-/** Any seat of a block whose person's head is free on the canvas, middle rows first. */
+/** Any seat of a block whose person's head is visible and free on the canvas, middle rows first. */
 async function anyOnCanvas(page, block, skip = null) {
   return page.evaluate(
     (b, no) => {
+      const found = [];
       const order = [10, 8, 12, 6, 14, 5, 16, 4, 18, 3, 20, 2, 11, 9, 13, 7, 15, 17, 19, 21];
       for (const row of order) {
         for (const n of [6, 4, 8, 3, 10, 5, 7, 2, 9, 12]) {
@@ -116,10 +125,12 @@ async function anyOnCanvas(page, block, skip = null) {
           const xy = window.__seatviewPoint(link, "head");
           if (!xy) continue;
           const [x, y] = xy;
-          if (x > 8 && y > 8 && x < innerWidth - 8 && y < innerHeight - 8 && document.elementFromPoint(x, y)?.tagName === "CANVAS") return link;
+          if (x > 8 && y > 8 && x < innerWidth - 8 && y < innerHeight - 8 && document.elementFromPoint(x, y)?.tagName === "CANVAS") found.push([link, xy]);
         }
       }
-      return null;
+      // Only a head that is really in view: another person may be drawn in front of it.
+      const drawn = window.__seatviewVisible(found.map((f) => f[1]));
+      return found.find(([link], i) => drawn[i] === window.__seatviewIndex(link))?.[0] ?? null;
     },
     block,
     skip,
@@ -155,11 +166,61 @@ async function clickButton(page, text) {
   );
 }
 
+/** Finger swipe with real touch events. */
+async function swipe(page, x, y0, y1) {
+  const t = await page.touchscreen.touchStart(x, y0);
+  for (let i = 1; i <= 6; i++) {
+    await t.move(x, y0 + ((y1 - y0) * i) / 6);
+    await sleep(16);
+  }
+  await t.end();
+  await sleep(500);
+}
+
+/** Phone seat card: closed strip, tap and swipe up open it, swipe down and Esc close it. */
+async function checkSheet(page, seatNow) {
+  const box = () =>
+    page.evaluate(() => {
+      const c = document.querySelector('section[aria-labelledby="seat-title"]');
+      const r = c.getBoundingClientRect();
+      return { top: r.top, h: r.height, text: c.querySelector("button").innerText.replace(/\s+/g, " ") };
+    });
+  const b = await box();
+  check(!(await state(page)).cardOpen && b.h <= 90, `card starts closed, ${Math.round(b.h)} px: "${b.text}"`);
+  await page.touchscreen.tap(150, b.top + 30);
+  await sleep(500);
+  let s = await state(page);
+  check(s.cardOpen && s.cardTop >= 844 * 0.49, `tap opens it (top at ${Math.round(s.cardTop)} px)`);
+  const first = await page.evaluate(() => document.querySelector("#seat-details").firstElementChild.getAttribute("aria-label"));
+  check(first === "Seyirci", "audience switch comes first");
+  await swipe(page, 150, s.cardTop + 20, s.cardTop + 160);
+  check(!(await state(page)).cardOpen, "swipe down closes it");
+  await swipe(page, 150, b.top + 40, b.top - 100);
+  check((await state(page)).cardOpen, "swipe up opens it");
+  await page.keyboard.press("Escape");
+  await sleep(500);
+  s = await state(page);
+  check(!s.cardOpen && s.seat === seatNow, "Esc closes the card and stays in the seat");
+}
+
 async function run(device, motion) {
   console.log(`\n== ${device}, prefers-reduced-motion: ${motion} ==`);
   const { page, context } = await open(device, motion);
   let s = await state(page);
-  check(s.labels.length >= 13, `overview: ${s.labels.length} letters (${s.labels.join(" ")}); hint "${s.hint}"`);
+  check(s.labels.length >= 13, `overview: ${s.labels.length} letters (${s.labels.join(" ")})`);
+
+  // First-visit hint: lets clicks through, gone after about 4 s, not shown again.
+  const hintOff = await page.evaluate(() => {
+    const h = document.querySelector('p[class*="hint"]');
+    return h ? getComputedStyle(h).pointerEvents : null;
+  });
+  check(s.hint !== null && hintOff === "none", `first visit hint "${s.hint}", pointer-events ${hintOff}`);
+  await page.waitForFunction(() => !document.querySelector('p[class*="hint"]'), { timeout: 6000 }).catch(() => {});
+  check((await state(page)).hint === null, "hint gone by itself");
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 60 && window.__seatviewPoint, { timeout: 90000 });
+  await sleep(800);
+  check((await state(page)).hint === null, "no hint on the second visit");
 
   if (device === "desktop") {
     const hl = await onCanvas(page, ["l:6:5", "l:3:8", "l:4:12"]);
@@ -179,7 +240,17 @@ async function run(device, motion) {
   check(s.seat === first && s.card, `one click, seated in ${first} (card ${s.card})`);
   check(s.labels.length === 0, "no letters in the seat view");
   check(s.back.length === 2 && s.back.every((b) => b.visible), `back buttons: ${s.back.map((b) => `${b.text}${b.visible ? "" : " (NOT visible)"}`).join(", ")}`);
-  if (motion === "reduce") check(s.notice, "reduced motion notice shown after the first jump");
+  check(m[0]?.kind === "overviewToSeat", `flight on by default (reduced motion: ${motion})`);
+  if (device === "phone") await checkSheet(page, first);
+  else {
+    check(!s.cardOpen, "card starts compact");
+    await page.click('section[aria-labelledby="seat-title"] [aria-expanded]');
+    check((await state(page)).cardOpen, '"Detay" opens the rest');
+    await page.keyboard.press("Escape");
+    await sleep(200);
+    s = await state(page);
+    check(!s.cardOpen && s.seat === first, "Esc closes the details and stays in the seat");
+  }
 
   if (device === "desktop") {
     // 2. Another seat in the same block, clicked on its person from the seat view.
@@ -211,7 +282,7 @@ async function run(device, motion) {
   s = await state(page);
   const blk = s.block;
   console.log(`  "Başka koltuk" → block ${blk}: ${fmt(m)}`);
-  check(s.labels.length >= 5 && asId(s.active) === blk, `letters after coming back: ${s.labels.length} (${s.labels.join(" ")}), active ${s.active}; hint "${s.hint}"`);
+  check(s.labels.length >= 5 && asId(s.active) === blk, `letters after coming back: ${s.labels.length} (${s.labels.join(" ")}), active ${s.active}`);
   check(s.back.length === 1 && s.back[0].text === "Tüm bloklar" && s.back[0].visible, "block view: Tüm bloklar button visible");
 
   // Click on a head in the block view: must pick that person's seat (one click).
@@ -232,7 +303,7 @@ async function run(device, motion) {
 
   let lastSeat = other;
   // Redirect during a move (desktop, motion on): a second click mid-flight.
-  if (device === "desktop" && motion !== "reduce") {
+  if (device === "desktop") {
     await clickButton(page, "Başka koltuk");
     const b2 = (await state(page)).block;
     const la = await anyOnCanvas(page, b2);
@@ -240,14 +311,14 @@ async function run(device, motion) {
     let lb = null;
     m = await step(page, async () => {
       await page.mouse.click(pa[0], pa[1]);
-      await sleep(500);
+      await sleep(900); // 0.3 s glow, then 0.6 s into the flight
       // Second target picked mid-flight, where it is on screen right now.
       lb = await anyOnCanvas(page, b2, la);
       const pb = await pointOf(page, lb, "head");
       await page.mouse.click(pb[0], pb[1]);
     });
     s = await state(page);
-    console.log(`  click during a move (${la}, then ${lb} after 0.5 s): ${fmt(m)}; seated in ${s.seat}`);
+    console.log(`  click during a move (${la}, then ${lb} after 0.9 s): ${fmt(m)}; seated in ${s.seat}`);
     // The second click may hit the person in front of the aimed one (the camera keeps moving), so any other seat counts.
     check(Boolean(s.seat) && s.seat !== la && m.length === 1 && m[0].movingFrames >= m[0].frames - 2, "redirected smoothly in one continuous move");
     lastSeat = s.seat;
@@ -287,21 +358,24 @@ async function run(device, motion) {
   console.log(`  letter ${picked} in the block view → block ${s.block}: ${fmt(m)}`);
   check(s.block === asId(picked) && s.active === picked, `moved to block ${picked}, letter marked as current`);
 
-  if (motion === "reduce") {
-    // Turning the motion on from the notice replays the last move once and is saved.
-    const shown = (await state(page)).notice;
-    m = await clickButton(page, "Kamera geçişini aç");
-    const saved = await page.evaluate(() => localStorage.getItem("seatview.cameraMotion"));
-    console.log(`  "Kamera geçişini aç": ${fmt(m)}; saved "${saved}"`);
-    check(shown && m.length === 1 && m[0].kind !== "jump" && saved === "on", "replayed the move once and saved the choice");
-    m = await clickButton(page, "Tüm bloklar");
-    console.log(`  next move after turning it on: ${fmt(m)}`);
-    check(m[0]?.kind === "orbit", "saved choice wins over the system setting");
-  }
+  // Settings: switch the motion off, the choice is saved and the camera jumps.
+  await page.click('button[aria-label="Ayarlar"]');
+  await sleep(200);
+  await page.click('button[role="switch"]');
+  const saved = await page.evaluate(() => localStorage.getItem("seatview.cameraMotion"));
+  const before = (await state(page)).block;
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  const menuOpen = await page.evaluate(() => Boolean(document.querySelector("#scene-settings")));
+  check(!menuOpen && (await state(page)).block === before, "Esc closes the settings and nothing else");
+  m = await clickButton(page, "Tüm bloklar");
+  console.log(`  after switching "Kamera geçişi" off: ${fmt(m)}; saved "${saved}"`);
+  check(m[0]?.kind === "jump" && saved === "off", "saved choice wins: no flight");
   await context.close();
 }
 
-for (const motion of ["reduce", "no-preference"]) {
+const motions = process.argv[3] ? [process.argv[3]] : ["reduce", "no-preference"];
+for (const motion of motions) {
   for (const device of ["desktop", "phone"]) await run(device, motion);
 }
 await browser.close();

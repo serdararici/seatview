@@ -68,6 +68,24 @@ function primitiveGeometry(p: Primitive, detail: Detail): THREE.BufferGeometry {
   return g;
 }
 
+/** Whether the person on seat `seatIndex` gets the near model (within NEAR_RADIUS of a near center). */
+export function isNearSeat(seats: Seat[], centers: number[], seatIndex: number): boolean {
+  const s = seats[seatIndex].position;
+  return centers.some((ci) => {
+    const c = seats[ci].position;
+    return Math.hypot(s[0] - c[0], s[2] - c[2]) <= NEAR_RADIUS;
+  });
+}
+
+/** Whole body (all parts, near detail) in the person's local frame, e.g. for an outline. */
+export function personGeometry(hairStyle: Person["hairStyle"]): THREE.BufferGeometry {
+  const prims = bodyPrimitives(hairStyle);
+  const parts = (["clothes", "trousers", "skin", "hair"] as BodyPart[]).map((part) => partGeometry(prims, part, "nearLow")).filter((g): g is THREE.BufferGeometry => g !== null);
+  const merged = mergeGeometries(parts)!;
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
 /** Merged, smooth-shaded geometry of all drawn primitives of one body part. */
 function partGeometry(prims: Primitive[], part: BodyPart, detail: Detail): THREE.BufferGeometry | null {
   const parts = prims.map((p, i) => [p, i] as const).filter(([p, i]) => p.part === part && drawn(p, detail, i));
@@ -120,7 +138,15 @@ function fill(set: MeshSet, people: Person[], seats: Seat[]) {
   const c = new THREE.Color();
   let iShort = 0;
   let iLong = 0;
+  // Seat of each instance, per mesh (hair meshes skip people without that hair):
+  // lets the pick check (viewer/PickProbe) tell which seat a pixel belongs to.
+  const seatOf: Record<keyof MeshSet, number[]> = { clothes: [], trousers: [], skin: [], hairShort: [], hairLong: [] };
   people.forEach((p, i) => {
+    seatOf.clothes.push(p.seatIndex);
+    seatOf.trousers.push(p.seatIndex);
+    seatOf.skin.push(p.seatIndex);
+    if (p.hairStyle !== 2) seatOf.hairShort.push(p.seatIndex);
+    if (p.hairStyle === 1) seatOf.hairLong.push(p.seatIndex);
     const pl = placementOf(seats[p.seatIndex], p);
     o.position.set(...pl.origin);
     // Same order as the engine: yaw around y, then lean around the local x axis.
@@ -138,8 +164,9 @@ function fill(set: MeshSet, people: Person[], seats: Seat[]) {
     if (p.hairStyle !== 2) put(set.hairShort, iShort++, crowdPalette.hair[p.hair]);
     if (p.hairStyle === 1) put(set.hairLong, iLong++, crowdPalette.hair[p.hair]);
   });
-  for (const m of Object.values(set)) {
+  for (const [key, m] of Object.entries(set) as [keyof MeshSet, THREE.InstancedMesh | null][]) {
     if (!m) continue;
+    m.userData.seatOf = seatOf[key];
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     m.computeBoundingSphere();
@@ -171,13 +198,7 @@ export default function Audience({ seats, people, nearCenters, lowDetail }: Prop
 
   const { near, far } = useMemo(() => {
     const centers = centersKey ? centersKey.split(",").map(Number) : [];
-    const isNear = (p: Person) => {
-      const s = seats[p.seatIndex].position;
-      return centers.some((ci) => {
-        const c = seats[ci].position;
-        return Math.hypot(s[0] - c[0], s[2] - c[2]) <= NEAR_RADIUS;
-      });
-    };
+    const isNear = (p: Person) => isNearSeat(seats, centers, p.seatIndex);
     const nearPeople = people.filter(isNear);
     const farPeople = people.filter((p) => !isNear(p));
     return {

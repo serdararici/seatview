@@ -6,38 +6,39 @@
 // there; a block letter zooms to its block. Every step is a browser history
 // entry (?block=, ?seat=), so Back/Forward and Esc step back through the views
 // the user visited.
-// The overlay: a top bar with breadcrumb, the camera motion switch, the light
-// toggle and the way back ("Başka koltuk", "Tüm bloklar"), a short hint, and
-// the seat card (a bottom sheet on phones that never covers the stage), shown
-// once the camera has arrived.
+// The overlay stays out of the way of the seats: one slim top bar (way back,
+// seat finder, light, settings), a small finder button in the corner on
+// phones, a hint on the first visit that lets clicks through, and the seat
+// card (a slim strip on phones), shown once the camera has arrived.
+// A picked seat glows for a moment before the camera leaves for it.
 
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, ToneMapping } from "@react-three/postprocessing";
 import Link from "next/link";
 import { ToneMappingMode } from "postprocessing";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
 import type { AudienceMode } from "@/engine/audience";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
-import { seatViewInfo } from "@/engine/seatInfo";
-import { audienceFor, seatedTop } from "@/engine/audience";
-import { type Occluder, type SightLevel, sightline } from "@/engine/sightline";
+import { audienceFor } from "@/engine/audience";
+import { buildPickScene } from "@/engine/pick";
 import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
-import Audience from "./Audience";
+import Audience, { isNearSeat } from "./Audience";
 import { BlockLabelButtons, createLabelStore, LabelTracker, labelOrder } from "./BlockLabels";
 import CameraRig from "./CameraRig";
 import DebugProbe from "./DebugProbe";
 import MaskProbe from "./MaskProbe";
 import EndBlocks from "./EndBlocks";
 import type { MoveKind } from "./cameraPath";
-import { motionEnabled, readMotionChoice, showMotionNotice, writeMotionChoice } from "./motionSetting";
+import { HINT_MS, HINT_TEXT, takeFirstHint } from "./firstHint";
+import { blockName, CROWD_PARAM, seatLabel } from "./labels";
+import { browserStore, motionEnabled, readMotionChoice, writeMotionChoice } from "./motionSetting";
 import {
   afterSeatClick,
   blockPicked,
   escapeAction,
-  hintFor,
   labelsVisible,
   moveKindFor,
   type NavState,
@@ -51,6 +52,7 @@ import {
 } from "./navigation";
 import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
 import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
+import PickProbe from "./PickProbe";
 import City from "./scenery/City";
 import Colonnade from "./scenery/Colonnade";
 import Lighting from "./scenery/Lighting";
@@ -59,28 +61,18 @@ import Sky from "./scenery/Sky";
 import StageSet from "./scenery/StageSet";
 import Terrain from "./scenery/Terrain";
 import Trees from "./scenery/Trees";
+import SeatCard from "./SeatCard";
 import SeatFinder from "./SeatFinder";
+import SeatHighlight from "./SeatHighlight";
 import SeatInstances from "./SeatInstances";
+import SeatPicker from "./SeatPicker";
 import styles from "./SeatScene.module.css";
+import SettingsMenu, { LightToggle } from "./SettingsMenu";
+import SpeedBlur from "./SpeedBlur";
 import VenueModel from "./VenueModel";
 
-/** Below this width the seat card is a bottom sheet (px; matches the CSS). */
-const SHEET_BREAKPOINT = 720;
-
-/** Audience modes as they appear in the link (?crowd=) and on the buttons. */
-const CROWD_PARAM: Record<AudienceMode, string> = { empty: "bos", full: "dolu", tall: "uzun" };
-const CROWD_LABEL: Record<AudienceMode, string> = { empty: "Boş", full: "Dolu", tall: "Önümde uzun biri var" };
-
-const SIGHT_LABEL: Record<SightLevel, string> = { clear: "Açık", partial: "Kısmen kapalı", restricted: "Kısıtlı" };
-const REASON_LABEL: Record<Occluder, string> = {
-  person: "öndeki seyirciler",
-  tallPerson: "öndeki uzun seyirci",
-  column: "sahne direği",
-  roof: "sahne çatısı",
-  screen: "LED ekran",
-  booth: "teknik kabin",
-  wall: "duvar ve çit",
-};
+/** How long a picked seat glows before the camera leaves for it (ms). */
+const GLOW_MS = 300;
 
 interface Props {
   venue: VenueConfig;
@@ -98,16 +90,11 @@ function historyDepth(state: unknown): number {
   return e?.seatview ? (e.depth ?? 0) : 0;
 }
 
-/** Hover label: "L blok, 12. sıra, 8 numara". */
-function seatLabel(venue: VenueConfig, s: Seat): string {
-  const b = venue.blocks.find((x) => x.id === s.blockId);
-  return `${b ? blockName(b) : s.blockId}, ${s.row}. sıra, ${s.number} numara`;
-}
-
 export default function SeatScene({ venue, seats }: Props) {
   // Current view and the camera move that leads to it (set together).
   const [nav, setNavState] = useState<{ at: NavState; kind: MoveKind }>({ at: OVERVIEW, kind: "orbit" });
   const { view, blockId, seat: selected } = nav.at;
+  const navRef = useRef(nav.at);
   const depth = useRef(0);
   const [light, setLight] = useState<LightMode>("evening");
   const [quality, setQuality] = useState<Quality>("high");
@@ -115,7 +102,9 @@ export default function SeatScene({ venue, seats }: Props) {
   const [sheetHeight, setSheetHeight] = useState(0);
   const [crowd, setCrowd] = useState<AudienceMode>("full");
   const [finderOpen, setFinderOpen] = useState(false);
-  const finderButton = useRef<HTMLButtonElement>(null);
+  // Two buttons open the finder: in the bar (wide screens) or in the corner (phones).
+  const finderInBar = useRef<HTMLButtonElement>(null);
+  const finderInCorner = useRef<HTMLButtonElement>(null);
   const labelStore = useRef(createLabelStore());
   const labelBlocks = useMemo(() => labelOrder(venue), [venue]);
   const blockIds = useMemo(() => venue.blocks.map((b) => b.id), [venue]);
@@ -123,13 +112,37 @@ export default function SeatScene({ venue, seats }: Props) {
   const block = blockId ? (venue.blocks.find((b) => b.id === blockId) ?? null) : null;
   const q = QUALITY[quality];
 
-  // Camera motion ("Kamera geçişi"): a saved choice wins; otherwise follow the system.
+  // Camera motion ("Kamera geçişi"): on unless the user turned it off.
   const [savedMotion, setSavedMotion] = useState<boolean | null>(null);
-  const [systemReduced, setSystemReduced] = useState(false);
-  const [noticeDismissed, setNoticeDismissed] = useState(false);
-  const [replay, setReplay] = useState(0);
-  const animate = motionEnabled(savedMotion, systemReduced);
-  const notice = showMotionNotice(savedMotion, systemReduced, cuts > 0, noticeDismissed);
+  const animate = motionEnabled(savedMotion);
+
+  // First-visit hint: shown once the scene is up, gone after a few seconds or the first press.
+  const [hintOn, setHintOn] = useState(false);
+  useEffect(() => {
+    if (!hintOn) return;
+    const hide = () => setHintOn(false);
+    const t = setTimeout(hide, HINT_MS);
+    window.addEventListener("pointerdown", hide, true);
+    window.addEventListener("keydown", hide, true);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointerdown", hide, true);
+      window.removeEventListener("keydown", hide, true);
+    };
+  }, [hintOn]);
+  const onDrawn = useCallback(() => {
+    // The hint talks about picking a seat or a block: only where both are possible.
+    if (navRef.current.view === "overview" && takeFirstHint(browserStore())) setHintOn(true);
+  }, []);
+
+  // The seat just picked, glowing until the camera leaves for it.
+  const [chosen, setChosen] = useState<number | null>(null);
+  const glow = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopGlow = useCallback(() => {
+    clearTimeout(glow.current);
+    setChosen(null);
+  }, []);
+  useEffect(() => () => clearTimeout(glow.current), []);
 
   // Whether the camera has arrived at the current entry's view. A step taken
   // before that (a click during a move) replaces the entry instead of adding
@@ -139,6 +152,7 @@ export default function SeatScene({ venue, seats }: Props) {
   /** Moves to another view: a new history entry ("push") or in place of the current one. */
   const go = useCallback(
     (next: NavState, wanted: "push" | "replace" = "push") => {
+      stopGlow(); // any other step cancels a pick that is still glowing
       const how = wanted === "push" && !reached.current ? "replace" : wanted;
       setNavState((prev) => {
         if (sameNav(prev.at, next)) return prev;
@@ -154,7 +168,7 @@ export default function SeatScene({ venue, seats }: Props) {
       if (how === "push") window.history.pushState(entry, "", url);
       else window.history.replaceState(entry, "", url);
     },
-    [seats],
+    [seats, stopGlow],
   );
 
   // On mount: the view from the link (?seat=, ?block=, ?view=top), ?light=,
@@ -163,26 +177,15 @@ export default function SeatScene({ venue, seats }: Props) {
     const params = new URLSearchParams(window.location.search);
     const linkedLight = params.get("light");
     const linkedCrowd = (Object.keys(CROWD_PARAM) as AudienceMode[]).find((m) => CROWD_PARAM[m] === params.get("crowd"));
-    let store: Storage | null = null;
-    try {
-      store = window.localStorage;
-    } catch {
-      store = null;
-    }
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     depth.current = historyDepth(window.history.state);
     window.history.replaceState({ seatview: true, depth: depth.current } satisfies HistoryEntry, "");
     const at = navFromSearch(params, seats, blockIds);
     /* eslint-disable react-hooks/set-state-in-effect */
-    setSavedMotion(readMotionChoice(store));
-    setSystemReduced(media.matches);
+    setSavedMotion(readMotionChoice(browserStore()));
     setNavState({ at, kind: moveKindFor("overview", at.view) });
     if (linkedLight === "day" || linkedLight === "evening") setLight(linkedLight);
     if (linkedCrowd) setCrowd(linkedCrowd);
     /* eslint-enable react-hooks/set-state-in-effect */
-    const onMedia = () => setSystemReduced(media.matches);
-    media.addEventListener("change", onMedia);
-    return () => media.removeEventListener("change", onMedia);
   }, [seats, blockIds]);
 
   // Browser Back/Forward: show the view of that entry (the camera moves there).
@@ -190,16 +193,16 @@ export default function SeatScene({ venue, seats }: Props) {
     const onPop = (e: PopStateEvent) => {
       depth.current = historyDepth(e.state);
       reached.current = false;
+      stopGlow();
       const at = navFromSearch(new URLSearchParams(window.location.search), seats, blockIds);
       setFinderOpen(false);
       setNavState((prev) => (sameNav(prev.at, at) ? prev : { at, kind: moveKindFor(prev.at.view, at.view) }));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [seats, blockIds]);
+  }, [seats, blockIds, stopGlow]);
 
   // Esc: one step back through the visited views (the seat finder handles its own Esc).
-  const navRef = useRef(nav.at);
   const finderRef = useRef(finderOpen);
   useEffect(() => {
     navRef.current = nav.at;
@@ -226,8 +229,16 @@ export default function SeatScene({ venue, seats }: Props) {
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [crowd]);
 
-  // A click on any seat, in any view, goes straight into that seat.
-  const onSeatClick = useCallback((index: number) => go(afterSeatClick(navRef.current, seats, index)), [go, seats]);
+  // A click on any seat, in any view, goes straight into that seat: it glows
+  // first, so the user sees which one, then the camera dives in.
+  const pickSeatIndex = useCallback(
+    (index: number) => {
+      clearTimeout(glow.current);
+      setChosen(index);
+      glow.current = setTimeout(() => go(afterSeatClick(navRef.current, seats, index)), GLOW_MS);
+    },
+    [go, seats],
+  );
   const onCut = useCallback(() => setCuts((n) => n + 1), []);
 
   const toOverview = () => go(OVERVIEW);
@@ -236,45 +247,32 @@ export default function SeatScene({ venue, seats }: Props) {
   const closeFinder = useCallback(() => {
     setFinderOpen(false);
     // Return focus to the button that opened the panel.
-    requestAnimationFrame(() => finderButton.current?.focus());
+    requestAnimationFrame(() => [finderInBar, finderInCorner].forEach((b) => b.current?.offsetParent && b.current.focus()));
   }, []);
   const findSeat = (b: string, row: number, number: number) => {
     const i = seats.findIndex((x) => x.blockId === b && x.row === row && x.number === number);
     if (i === -1) return;
     setFinderOpen(false);
-    go(afterSeatClick(nav.at, seats, i));
+    pickSeatIndex(i);
   };
   const setMotion = (on: boolean) => {
-    let store: Storage | null = null;
-    try {
-      store = window.localStorage;
-    } catch {
-      store = null;
-    }
-    writeMotionChoice(store, on);
+    writeMotionChoice(browserStore(), on);
     setSavedMotion(on);
-  };
-  const turnOnFromNotice = () => {
-    setMotion(true);
-    // Play the move that was just skipped, once.
-    setReplay((n) => n + 1);
   };
   const labelsOn = labelsVisible(view, finderOpen);
 
-  // Seated people: drawn by Audience and used for the click boxes, so a click
-  // on a head picks that person's seat.
+  // Seated people: drawn by Audience and used for picking, so a click on a
+  // head picks that person's seat.
   const people = useMemo(() => audienceFor(seats, seat ? selected : null, crowd), [seats, seat, selected, crowd]);
-  const occupantTop = useMemo(() => {
-    const top = new Float32Array(seats.length);
-    for (const p of people) top[p.seatIndex] = seatedTop(p);
-    return top;
-  }, [seats, people]);
 
-  // Hover label (mouse only), written straight to the DOM: no re-render per pointer move.
+  // Hovered seat (mouse only). The label is written straight to the DOM; React
+  // only re-renders when the seat under the pointer changes.
+  const [hovered, setHovered] = useState<number | null>(null);
   const tip = useRef<HTMLDivElement>(null);
   const tipSeat = useRef<number | null>(null);
   const onHover = useCallback(
     (i: number | null, x: number, y: number) => {
+      setHovered(i);
       const el = tip.current;
       if (!el) return;
       if (i === null) {
@@ -309,24 +307,20 @@ export default function SeatScene({ venue, seats }: Props) {
   });
   // The card waits for the camera: hidden while it moves, shown on arrival.
   const [moving, setMoving] = useState(false);
-  const onDepart = useCallback(() => setMoving(true), []);
+  const onDepart = useCallback(() => {
+    setMoving(true);
+    onHover(null, 0, 0); // the seat under the pointer changes with the view
+  }, [onHover]);
   const onArrive = useCallback(() => {
     reached.current = true;
     setMoving(false);
     setArrived(targetRef.current);
   }, []);
-  const cardOn = seat !== null && !moving && arrived === selected;
+  const cardOn = seat !== null && !moving && arrived === selected && !finderOpen;
   const nearCenters = useMemo(() => [...new Set([arrived, target].filter((n): n is number => n !== null))], [arrived, target]);
 
-  // On phones the breadcrumb scrolls sideways: keep its last (current) item in view.
-  const crumbs = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    const el = crumbs.current;
-    if (el) el.scrollLeft = el.scrollWidth;
-  }, [view, blockId, seat]);
-
-  const isSample = venue.dataStatus === "sample";
-  const hint = hintFor(view);
+  // What a click can hit: the drawn people and seats, and the scenery in front of them.
+  const pickScene = useMemo(() => buildPickScene(venue, seats, people, (i) => !isNearSeat(seats, nearCenters, i)), [venue, seats, people, nearCenters]);
 
   return (
     <div className={styles.root}>
@@ -362,13 +356,13 @@ export default function SeatScene({ venue, seats }: Props) {
           seats={seats}
           seatColor={venue.appearance.seatColor}
           selected={seat ? selected : null}
-          onSelect={onSeatClick}
+          hovered={hovered}
           detail={q.seatDetail}
           focusBlock={view === "block" ? blockId : null}
-          occupantTop={occupantTop}
-          onHover={onHover}
         />
         <Audience seats={seats} people={people} nearCenters={nearCenters} lowDetail={quality === "low"} />
+        <SeatPicker scene={pickScene} ignore={seat ? selected : null} onHover={onHover} onPick={pickSeatIndex} />
+        <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} />
         <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} edge={view === "block"} />
         <ViewCamera
           venue={venue}
@@ -377,7 +371,6 @@ export default function SeatScene({ venue, seats }: Props) {
           seat={seat}
           kind={nav.kind}
           animate={animate}
-          replay={replay}
           onCut={onCut}
           onDepart={onDepart}
           onArrive={onArrive}
@@ -387,6 +380,7 @@ export default function SeatScene({ venue, seats }: Props) {
           // Post-processing renders to its own buffer, so tone mapping runs as
           // the last effect (the renderer's own tone mapping is bypassed).
           <EffectComposer multisampling={4}>
+            <SpeedBlur moving={moving} />
             <Bloom
               intensity={light === "evening" ? 0.8 : 0.15}
               // High enough that lit faces and clothes in the front rows do not bloom.
@@ -399,6 +393,8 @@ export default function SeatScene({ venue, seats }: Props) {
         )}
         <DebugProbe quality={quality} seats={seats} people={people} />
         <MaskProbe venue={venue} seats={seats} />
+        <WhenDrawn onDrawn={onDrawn} />
+        <PickProbe ignore={seat ? selected : null} />
       </Canvas>
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}
@@ -415,7 +411,7 @@ export default function SeatScene({ venue, seats }: Props) {
       <div ref={tip} className={styles.tip} hidden aria-hidden="true" />
 
       <header
-        className={styles.bar}
+        className={[styles.bar, view === "block" || view === "seat" ? styles.barDeep : "", view === "seat" ? styles.barSeat : ""].join(" ")}
         ref={(el) => {
           labelStore.current.top = el;
         }}
@@ -425,7 +421,7 @@ export default function SeatScene({ venue, seats }: Props) {
         </Link>
 
         <nav aria-label="Konum" className={styles.crumbs}>
-          <ol ref={crumbs}>
+          <ol>
             <li>
               <Link href="/#mekanlar">Mekânlar</Link>
             </li>
@@ -459,20 +455,6 @@ export default function SeatScene({ venue, seats }: Props) {
           </ol>
         </nav>
 
-        <button type="button" role="switch" aria-checked={animate} className={styles.motion} onClick={() => setMotion(!animate)}>
-          <span className={styles.motionTrack} aria-hidden="true" />
-          Kamera geçişi
-        </button>
-
-        <div className={styles.light} role="group" aria-label="Işık">
-          <button type="button" aria-pressed={light === "evening"} onClick={() => setLight("evening")}>
-            Akşam
-          </button>
-          <button type="button" aria-pressed={light === "day"} onClick={() => setLight("day")}>
-            Gündüz
-          </button>
-        </div>
-
         {(view === "block" || view === "seat") && (
           <nav className={styles.back} aria-label="Geri dön">
             {view === "seat" ? (
@@ -494,34 +476,36 @@ export default function SeatScene({ venue, seats }: Props) {
           </nav>
         )}
 
-        {notice && (
-          <div className={styles.notice} role="status">
-            <p>Cihazında animasyonlar kapalı.</p>
-            <button type="button" className={styles.noticeOn} onClick={turnOnFromNotice}>
-              Kamera geçişini aç
-            </button>
-            <button type="button" className={styles.noticeClose} onClick={() => setNoticeDismissed(true)} aria-label="Bildirimi kapat">
-              <CloseIcon />
-            </button>
-          </div>
-        )}
-      </header>
-
-      {hint && !finderOpen && (
-        <div
-          className={styles.hint}
-          ref={(el) => {
-            labelStore.current.bottom = el;
-          }}
-        >
-          <p role="status">
-            {hint}
-            {isSample && <span className={styles.sampleTag}>Örnek veri</span>}
-          </p>
-          <button ref={finderButton} type="button" className={styles.finderOpen} aria-expanded={finderOpen} onClick={() => setFinderOpen(true)}>
+        <div className={styles.barEnd}>
+          <button ref={finderInBar} type="button" className={styles.finderInBar} aria-expanded={finderOpen} onClick={() => setFinderOpen(true)}>
+            <SeatIcon />
             Biletindeki koltuğu bul
           </button>
+          <LightToggle light={light} onLight={setLight} />
+          <SettingsMenu motion={animate} onMotion={setMotion} light={light} onLight={setLight} />
         </div>
+      </header>
+
+      {hintOn && view === "overview" && !finderOpen && (
+        <p className={styles.hint} role="status">
+          {HINT_TEXT}
+        </p>
+      )}
+
+      {view !== "seat" && !finderOpen && (
+        <button
+          ref={(el) => {
+            finderInCorner.current = el;
+            labelStore.current.corner = el;
+          }}
+          type="button"
+          className={styles.finderInCorner}
+          aria-expanded={finderOpen}
+          onClick={() => setFinderOpen(true)}
+        >
+          <SeatIcon />
+          Koltuk bul
+        </button>
       )}
 
       {finderOpen && <SeatFinder venue={venue} initialBlock={blockId} name={blockName} onFind={findSeat} onClose={closeFinder} />}
@@ -532,137 +516,12 @@ export default function SeatScene({ venue, seats }: Props) {
           venue={venue}
           seats={seats}
           index={selected!}
-          isSample={isSample}
           crowd={crowd}
           onCrowd={setCrowd}
           onHeight={setSheetHeight}
         />
       )}
     </div>
-  );
-}
-
-interface CardProps {
-  venue: VenueConfig;
-  seats: Seat[];
-  index: number;
-  isSample: boolean;
-  crowd: AudienceMode;
-  onCrowd: (m: AudienceMode) => void;
-  /** Reports the card height on phones (0 on wide screens) to shift the 3D view. */
-  onHeight: (px: number) => void;
-}
-
-/** The selected seat: painted row and seat numbers, distance, angle, actions. */
-function SeatCard({ venue, seats, index, isSample, crowd, onCrowd, onHeight }: CardProps) {
-  const ref = useRef<HTMLElement>(null);
-  const [shared, setShared] = useState<"idle" | "copied" | "failed">("idle");
-  const seat = seats[index];
-  const info = seatViewInfo(venue, seat);
-  // Sight line for this seat and audience (84 weighted rays; a few ms).
-  const sight = useMemo(() => sightline(venue, seats, index, crowd), [venue, seats, index, crowd]);
-  const block = venue.blocks.find((b) => b.id === seat.blockId)!;
-
-  // Measure the card on phones (bottom sheet) so the 3D view can keep the stage above it.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const report = () => onHeight(window.innerWidth < SHEET_BREAKPOINT ? el.offsetHeight : 0);
-    report();
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    window.addEventListener("resize", report);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", report);
-      onHeight(0);
-    };
-  }, [onHeight]);
-
-  const share = async () => {
-    const url = new URL(window.location.href);
-    url.search = "";
-    url.searchParams.set("seat", seatLink(seat));
-    if (crowd !== "full") url.searchParams.set("crowd", CROWD_PARAM[crowd]);
-    try {
-      await navigator.clipboard.writeText(url.toString());
-      setShared("copied");
-    } catch {
-      setShared("failed");
-    }
-  };
-
-  return (
-    <section ref={ref} className={styles.card} aria-labelledby="seat-title">
-      <div className={styles.cardHead}>
-        <h2 id="seat-title" className={styles.cardBlock}>
-          {blockName(block)}
-          <span className="sr-only">
-            , {seat.row}. sıra, {seat.number} numaralı koltuk
-          </span>
-        </h2>
-        <p className={styles.estimate}>Tahmini görünüm</p>
-      </div>
-
-      {/* Signature: row and seat as painted numerals. */}
-      <div className={styles.numerals} aria-hidden="true">
-        <div>
-          <span className={styles.numLabel}>Sıra</span>
-          <span className={styles.num}>{seat.row}</span>
-        </div>
-        <div>
-          <span className={styles.numLabel}>Koltuk</span>
-          <span className={styles.num}>{seat.number}</span>
-        </div>
-      </div>
-
-      <dl className={styles.facts}>
-        <div>
-          <dt>Sahneye uzaklık</dt>
-          <dd>{Math.round(info.distance)} m</dd>
-        </div>
-        <div>
-          <dt>Bakış açısı</dt>
-          <dd>
-            {info.facing === "front" ? "Karşıdan" : "Yandan"} <span className={styles.deg}>{Math.round(info.angleDeg)}°</span>
-          </dd>
-        </div>
-      </dl>
-
-      <div className={styles.sight}>
-        <p>
-          <span className={styles.sightLabel}>Sahne görüşü:</span>{" "}
-          <strong className={styles[`sight_${sight.level}`]}>{SIGHT_LABEL[sight.level]}</strong>
-          {/* A reason only when the view is not clear. */}
-          {sight.mainReason && sight.level !== "clear" && <span className={styles.sightReason}> ({REASON_LABEL[sight.mainReason]})</span>}
-        </p>
-        <p className={styles.sightNote}>
-          Sahnenin yaklaşık %{Math.round(sight.visible * 100)} kadarı görünüyor; tahmini, çünkü sıra yükseklikleri ölçülmedi.
-        </p>
-      </div>
-
-      <div className={styles.crowd} role="group" aria-label="Seyirci">
-        {(Object.keys(CROWD_LABEL) as AudienceMode[]).map((m) => (
-          <button key={m} type="button" aria-pressed={crowd === m} onClick={() => onCrowd(m)}>
-            {CROWD_LABEL[m]}
-          </button>
-        ))}
-      </div>
-
-      {isSample && <p className={styles.status}>Örnek veri: mekân ölçüleri yerinde doğrulanmadı.</p>}
-
-      {/* The way back ("Başka koltuk", "Tüm bloklar") sits in the top bar, always visible. */}
-      <div className={styles.actions}>
-        <button type="button" className={styles.primary} onClick={share}>
-          Paylaş
-        </button>
-      </div>
-      <p className={styles.shareStatus} role="status">
-        {shared === "copied" && "Bağlantı kopyalandı."}
-        {shared === "failed" && "Kopyalanamadı; adres çubuğundaki bağlantıyı kullanabilirsin."}
-      </p>
-      <p className={styles.dragHint}>Etrafına bakmak için sürükle ya da ok tuşlarını kullan.</p>
-    </section>
   );
 }
 
@@ -678,7 +537,6 @@ function ViewCamera({
   seat,
   kind,
   animate,
-  replay,
   onCut,
   onDepart,
   onArrive,
@@ -690,7 +548,6 @@ function ViewCamera({
   seat: Seat | null;
   kind: MoveKind;
   animate: boolean;
-  replay: number;
   onCut: () => void;
   onDepart: () => void;
   onArrive: () => void;
@@ -733,7 +590,6 @@ function ViewCamera({
       kind={kind}
       mode={mode === "seat" ? "seat" : "orbit"}
       animate={animate}
-      replay={replay}
       heightAt={heightAt}
       ceilingAt={ceilingAt}
       onCut={onCut}
@@ -743,9 +599,18 @@ function ViewCamera({
   );
 }
 
-/** "L" → "L blok", "C Sağ" → "C Sağ blok"; word labels ("Loca Önü", "Protokol") stay as they are. */
-function blockName(block: BlockConfig): string {
-  return block.label.length <= 2 || /^C (Sağ|Sol)$/.test(block.label) ? `${block.label} blok` : block.label;
+/**
+ * Calls back once the scene runs smoothly enough to be looked at: the first
+ * frames compile shaders and can take seconds on a cold start.
+ */
+function WhenDrawn({ onDrawn }: { onDrawn: () => void }) {
+  const quick = useRef(0);
+  useFrame((_, dt) => {
+    if (quick.current >= 10) return;
+    quick.current = dt < 0.2 ? quick.current + 1 : 0;
+    if (quick.current === 10) onDrawn();
+  });
+  return null;
 }
 
 /** Left arrow for the step back (decorative; the button text says where it goes). */
@@ -757,10 +622,11 @@ function BackArrow() {
   );
 }
 
-function CloseIcon() {
+/** A seat from the side (decorative). */
+function SeatIcon() {
   return (
     <svg className={styles.icon} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-      <path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M5 2.5 7 11.5h7.5M5.5 15h9M14.5 11.5v6M7 11.5v6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
     </svg>
   );
 }

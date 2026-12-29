@@ -5,7 +5,6 @@ import {
   afterSeatClick,
   blockPicked,
   escapeAction,
-  hintFor,
   labelsVisible,
   moveKindFor,
   navFromSearch,
@@ -52,12 +51,6 @@ describe("block letters", () => {
     ["block", true, false],
   ])("view %s, finder open %s → visible %s", (view, finder, visible) => {
     expect(labelsVisible(view, finder)).toBe(visible);
-  });
-
-  it("hints match the views", () => {
-    expect(hintFor("overview")).toBe("Koltuğuna tıkla ya da bir blok seç.");
-    expect(hintFor("block")).toBe("Koltuğuna tıkla.");
-    expect(hintFor("seat")).toBeNull();
   });
 });
 

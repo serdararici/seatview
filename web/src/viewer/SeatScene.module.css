@@ -16,28 +16,29 @@
   touch-action: none; /* drag gestures belong to the 3D view */
 }
 
-/* --- top bar: wordmark, breadcrumb, light toggle --- */
+/* --- top bar: one slim row --- */
 
 .bar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  display: grid;
-  grid-template-columns: auto 1fr auto auto;
-  grid-template-areas:
-    "mark crumbs motion light"
-    "back back back back"
-    "notice notice notice notice";
+  display: flex;
   align-items: center;
-  gap: 0 var(--space-lg);
+  gap: var(--space-md);
   padding: var(--space-xs) var(--space-lg);
   background: var(--color-limestone);
   border-bottom: 1px solid var(--color-line);
 }
 
+.barEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
 .wordmark {
-  grid-area: mark;
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
@@ -46,23 +47,20 @@
 }
 
 .crumbs {
-  grid-area: crumbs;
   min-width: 0;
 }
 
 .crumbs ol {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   list-style: none;
 }
 
 .crumbs li {
   display: inline-flex;
   align-items: center;
-  /* Never shrink: on narrow screens the row scrolls sideways instead of
-     letting the labels run into each other. */
-  flex: none;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 /* Separator: a thin slash drawn in CSS, so screen readers do not read it. */
@@ -103,11 +101,12 @@
   color: var(--color-ink);
   font-weight: 600;
   font-size: 0.9375rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Segmented light toggle. */
 .light {
-  grid-area: light;
   display: inline-flex;
   border: 1px solid var(--color-ink);
   border-radius: var(--radius-sm);
@@ -115,7 +114,7 @@
 }
 
 .light button {
-  min-height: 40px;
+  min-height: var(--touch-target);
   min-width: var(--touch-target);
   padding: 0 var(--space-md);
   border: 0;
@@ -140,9 +139,10 @@
 
 /* Camera motion switch: a real switch (role="switch"), text always visible. */
 .motion {
-  grid-area: motion;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  width: 100%;
   gap: var(--space-sm);
   min-height: var(--touch-target);
   padding: 0 var(--space-xs);
@@ -191,13 +191,11 @@
   border-color: var(--color-pine);
 }
 
-/* Way back: a row under the bar in the block and seat views. */
+/* Way back, in the bar in the block and seat views. */
 .back {
-  grid-area: back;
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: var(--space-sm);
-  padding: var(--space-xs) 0 var(--space-sm);
 }
 
 .backStep,
@@ -241,55 +239,62 @@
   height: 1.125rem;
 }
 
-/* Reduced-motion notice: one line on the pine panel, under the bar. */
-.notice {
-  grid-area: notice;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-md);
-  margin: 0 calc(-1 * var(--space-lg));
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);
-  background: var(--color-pine);
-  color: var(--color-on-ink);
-  font-size: 0.9375rem;
+/* Settings: icon button and a small panel under it. */
+.settings {
+  position: relative;
 }
 
-.noticeOn {
-  min-height: var(--touch-target);
-  padding: 0 var(--space-md);
-  border: 1px solid var(--color-on-ink);
+.settingsOpen {
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: 1px solid var(--color-ink);
   border-radius: var(--radius-sm);
-  background: var(--color-on-ink);
+  background: var(--color-limestone);
   color: var(--color-ink);
-  font: 600 0.9375rem/1 var(--font-body);
   cursor: pointer;
 }
 
-.noticeOn:hover {
+.settingsOpen:hover {
   background: var(--color-stone);
 }
 
-.noticeClose {
-  display: grid;
-  place-items: center;
-  min-width: var(--touch-target);
-  min-height: var(--touch-target);
-  margin-left: auto;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
+.settingsOpen[aria-expanded="true"] {
+  background: var(--color-ink);
   color: var(--color-on-ink);
-  cursor: pointer;
 }
 
-.noticeClose:hover {
-  background: var(--color-ink);
+.settingsPanel {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--space-sm));
+  right: 0;
+  width: 15rem;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-ink);
+  background: var(--color-limestone);
+}
+
+/* Only where the bar has no room for these (see the media queries). */
+.settingsNarrow {
+  display: none;
+}
+
+.settingsLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-xs);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-underline-offset: 3px;
 }
 
 /* Hover label over a seat (mouse only). Positioned by script. */
 .tip {
   position: absolute;
+  z-index: 1; /* above the seat card */
   top: 0;
   left: 0;
   padding: 3px var(--space-sm);
@@ -304,10 +309,8 @@
   display: none;
 }
 
-/* --- hint (overview and block) --- */
+/* --- first-visit hint: small, short-lived, clicks pass through --- */
 
-/* Centered with auto margins (not left: 50% + transform, which halves the
-   width available for wrapping on phones). */
 .hint {
   position: absolute;
   left: var(--space-lg);
@@ -315,47 +318,50 @@
   bottom: var(--space-xl);
   width: fit-content;
   margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-sm) var(--space-lg);
-  background: var(--color-limestone);
-  color: var(--color-ink);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+  font-size: 0.875rem;
   font-weight: 600;
-  white-space: nowrap;
+  pointer-events: none;
 }
 
-.hint p {
-  display: flex;
+/* Seat finder: in the bar on wide screens, in the corner on narrow ones. */
+.finderInBar,
+.finderInCorner {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-md);
-}
-
-.finderOpen {
-  flex: none;
+  gap: var(--space-sm);
   min-height: var(--touch-target);
   padding: 0 var(--space-md);
   border: 1px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  background: var(--color-ink);
-  color: var(--color-on-ink);
-  font: 600 0.9375rem/1.1 var(--font-body);
+  background: var(--color-limestone);
+  color: var(--color-ink);
+  font: 600 0.9375rem/1 var(--font-body);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.finderOpen:hover {
-  background: var(--color-pine);
+.finderInBar {
+  border-radius: var(--radius-sm);
 }
 
-.sampleTag {
-  flex: none;
-  white-space: nowrap;
-  padding: 1px var(--space-sm);
-  border: 1px dashed var(--color-muted);
-  border-radius: var(--radius-sm);
-  color: var(--color-muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
+.finderInBar:hover {
+  background: var(--color-stone);
+}
+
+.finderInCorner {
+  display: none;
+  position: absolute;
+  right: var(--space-md);
+  bottom: calc(var(--space-md) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-md);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.finderInCorner:hover {
+  background: var(--color-pine);
 }
 
 /* --- block letters over the stands --- */
@@ -525,32 +531,67 @@
   font-size: 0.9375rem;
 }
 
+/* Row and seat on one baseline with their words: "17 sıra  10 numara". */
 .numerals {
   display: flex;
-  gap: var(--space-xxl);
-  margin: var(--space-sm) 0 var(--space-md);
+  gap: var(--space-xl);
+  margin: var(--space-xs) 0 var(--space-sm);
 }
 
 .numerals > div {
-  display: grid;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
 }
 
 .numLabel {
   color: var(--color-muted);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
 }
 
 .num {
   color: var(--color-paint);
-  font: 800 4.75rem/0.9 var(--font-numeral);
+  font: 800 3.25rem/1 var(--font-numeral);
+}
+
+.compactFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-top: var(--space-xs);
+  font-weight: 600;
+}
+
+.detailOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-ink);
+  font: 600 0.9375rem/1 var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.detailOpen:hover {
+  background: var(--color-stone);
+}
+
+.cardBody[hidden] {
+  display: none;
 }
 
 .facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm) var(--space-xxl);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-line);
+  margin-top: var(--space-sm);
 }
 
 .facts dt {
@@ -559,7 +600,7 @@
 }
 
 .facts dd {
-  font: 700 1.375rem/1.2 var(--font-display);
+  font: 700 1.25rem/1.2 var(--font-display);
 }
 
 .deg {
@@ -567,35 +608,15 @@
   font-weight: 600;
 }
 
-/* Sight line: level in words (never color alone) plus reason and the estimate note. */
-.sight {
-  margin-top: var(--space-md);
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--color-line);
-}
-
-.sightLabel {
-  color: var(--color-muted);
-}
-
-.sight_clear,
-.sight_partial,
-.sight_restricted {
-  font-weight: 700;
-}
-
+/* Sight level: in words, never by color alone. */
 .sight_partial,
 .sight_restricted {
   color: var(--color-red-ink);
 }
 
-.sightReason {
-  color: var(--color-ink);
-}
-
-.sightNote {
-  color: var(--color-muted);
-  font-size: 0.8125rem;
+.sight {
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-line);
 }
 
 /* Audience switch: segmented, like the light toggle. */
@@ -632,46 +653,30 @@
 }
 
 .status {
-  margin-top: var(--space-md);
+  margin-top: var(--space-sm);
   color: var(--color-muted);
   font-size: 0.875rem;
 }
 
-.actions {
-  display: flex;
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
-}
-
-.primary,
-.secondary {
-  flex: 1;
+.primary {
   min-height: var(--touch-target);
   padding: 0 var(--space-lg);
-  border-radius: var(--radius-sm);
-  font: 600 1rem/1 var(--font-body);
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.primary {
   border: 0;
+  border-radius: var(--radius-sm);
   background: var(--color-red-ink);
   color: var(--color-on-red);
+  font: 600 1rem/1 var(--font-body);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.cardBody .primary {
+  width: 100%;
+  margin-top: var(--space-md);
 }
 
 .primary:hover {
   background: var(--color-ink);
-}
-
-.secondary {
-  border: 1px solid var(--color-ink);
-  background: var(--color-limestone);
-  color: var(--color-ink);
-}
-
-.secondary:hover {
-  background: var(--color-stone);
 }
 
 .shareStatus {
@@ -686,23 +691,68 @@
   font-size: 0.8125rem;
 }
 
-/* --- phones: two-row bar, card as a bottom sheet --- */
+/* --- narrower desktops: the way back is in the bar, so the breadcrumb keeps only its last item --- */
+
+@media (max-width: 1279px) {
+  .crumbs li:not(:last-child) {
+    display: none;
+  }
+
+  .crumbs li + li::before {
+    display: none;
+  }
+}
+
+/* --- tablets and phones: light moves to the settings, the finder to the corner --- */
+
+@media (max-width: 959px) {
+  .bar {
+    gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-md);
+  }
+
+  .barEnd > .light,
+  .finderInBar {
+    display: none;
+  }
+
+  .finderInCorner {
+    display: inline-flex;
+  }
+
+  .settingsNarrow {
+    display: grid;
+    gap: var(--space-xs);
+  }
+
+  .settingsNarrow .light button {
+    flex: 1;
+  }
+
+  .settingsNarrow .light {
+    display: flex;
+  }
+
+  /* Above the corner button. */
+  .hint {
+    bottom: calc(var(--space-xl) + var(--touch-target) + env(safe-area-inset-bottom));
+  }
+}
+
+/* --- phones: way back instead of wordmark, card as a slim strip at the bottom --- */
 
 @media (max-width: 719px) {
-  .bar {
-    grid-template-columns: 1fr auto;
-    grid-template-areas:
-      "mark light"
-      "crumbs motion"
-      "back back"
-      "notice notice";
-    padding: var(--space-xs) var(--space-md) 0;
-    row-gap: 0;
+  .barDeep .wordmark {
+    display: none;
+  }
+
+  /* Seat view: the strip names the seat, the bar only keeps the way back. */
+  .barSeat .crumbs {
+    display: none;
   }
 
   .back {
-    padding: 0 0 var(--space-xs);
-    flex-wrap: nowrap;
+    order: -1;
   }
 
   .backStep,
@@ -711,73 +761,75 @@
     font-size: 0.875rem;
   }
 
-  .motion {
-    font-size: 0.875rem;
-  }
-
-  .notice {
-    margin: 0 calc(-1 * var(--space-md));
-    padding-left: var(--space-md);
-  }
-
-  .crumbs ol {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .crumbs li {
-    white-space: nowrap;
-  }
-
-  .hint {
-    bottom: var(--space-lg);
-    gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
-    font-size: 0.9375rem;
-    white-space: normal;
-  }
-
-  /* Bottom sheet: full width, compact, never taller than 44% of the screen.
-     The 3D view is shifted up by half its height (see SeatScene). */
   .card {
     left: 0;
     right: 0;
     bottom: 0;
     width: 100%;
-    max-height: 44dvh;
+    /* Half the screen at most: the stage stays visible above the open card. */
+    max-height: 50dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top-width: 4px;
+  }
+
+  .stripHead {
+    flex: none;
+    font: inherit;
+  }
+
+  /* Two lines, about 72 px; the whole strip is the button. */
+  .strip {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px var(--space-sm);
+    width: 100%;
+    padding: var(--space-sm) var(--space-lg) var(--space-md);
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    text-align: left;
+    cursor: pointer;
+    touch-action: none; /* vertical swipes open and close the card */
+  }
+
+  .strip > .icon {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .stripSeat {
+    font: 800 1.25rem/1.25 var(--font-display);
+  }
+
+  .stripFacts {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    font: 600 0.875rem/1.4 var(--font-body);
+    white-space: nowrap;
+  }
+
+  .strip .estimate {
+    font-size: 0.875rem;
+  }
+
+  .cardBody {
     overflow-y: auto;
-    padding: var(--space-md) var(--space-lg) calc(var(--space-sm) + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 0 var(--space-lg) var(--space-sm);
   }
 
-  .numerals {
-    gap: var(--space-xl);
-    margin: var(--space-xs) 0 var(--space-sm);
+  .cardBody .crowd {
+    margin: 0 0 var(--space-md);
   }
 
-  .num {
-    font-size: 3.4rem;
-  }
-
-  .facts {
-    padding-top: var(--space-sm);
-  }
-
-  .facts dd {
-    font-size: 1.2rem;
-  }
-
-  .status {
-    margin-top: var(--space-sm);
-  }
-
-  .dragHint {
-    display: none;
-  }
-
-  .hint {
-    flex-wrap: wrap;
-    justify-content: center;
+  .cardBody .sight {
+    padding-top: 0;
+    border-top: 0;
   }
 
   /* Finder as a bottom sheet on phones. */
@@ -788,7 +840,6 @@
     width: 100%;
     padding: var(--space-md) var(--space-lg) calc(var(--space-md) + env(safe-area-inset-bottom));
   }
-
 }
 
 /* Covers a camera jump with a short fade when the user prefers reduced motion

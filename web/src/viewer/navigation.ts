@@ -56,13 +56,6 @@ export function sameNav(a: NavState, b: NavState): boolean {
   return a.view === b.view && a.blockId === b.blockId && a.seat === b.seat;
 }
 
-/** Hint line under the view (null in the seat view, which has its card). */
-export function hintFor(view: View): string | null {
-  if (view === "overview" || view === "top") return "Koltuğuna tıkla ya da bir blok seç.";
-  if (view === "block") return "Koltuğuna tıkla.";
-  return null;
-}
-
 export function seatLink(s: Seat): string {
   return `${s.blockId}:${s.row}:${s.number}`;
 }

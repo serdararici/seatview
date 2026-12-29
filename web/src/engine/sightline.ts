@@ -239,7 +239,7 @@ function firstHit(
 }
 
 /** Ray vs a person's body primitives (in the person's local frame); smallest t or null. */
-function rayBody(o: Vec3, d: Vec3, p: Occupant): number | null {
+export function rayBody(o: Vec3, d: Vec3, p: Occupant): number | null {
   const ol = toLocalPoint(p.placement, o);
   const dl = toLocalDir(p.placement, d);
   let best: number | null = null;
@@ -261,7 +261,7 @@ function rayBody(o: Vec3, d: Vec3, p: Occupant): number | null {
  * Ray (o + t·d) vs capsule from a to b with radius r: smallest t, or null.
  * After Inigo Quilez's capsule intersection, with d normalized internally.
  */
-function rayCapsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: number): number | null {
+export function rayCapsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: number): number | null {
   const len = Math.hypot(d[0], d[1], d[2]);
   const rd: Vec3 = [d[0] / len, d[1] / len, d[2] / len];
   const ba: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -298,7 +298,7 @@ function rayCapsule(o: Vec3, d: Vec3, a: Vec3, b: Vec3, r: number): number | nul
 }
 
 /** Ray (o + t·d) vs sphere: smallest t, or null. */
-function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
+export function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
   const ox = o[0] - c[0];
   const oy = o[1] - c[1];
   const oz = o[2] - c[2];
@@ -311,7 +311,7 @@ function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
 }
 
 /** Ray vs vertical cylinder at (cx, cz) with radius r between heights y0 and y1. */
-function rayVerticalCylinder(o: Vec3, d: Vec3, cx: number, cz: number, r: number, y0: number, y1: number): number | null {
+export function rayVerticalCylinder(o: Vec3, d: Vec3, cx: number, cz: number, r: number, y0: number, y1: number): number | null {
   const ox = o[0] - cx;
   const oz = o[2] - cz;
   const a = d[0] * d[0] + d[2] * d[2];
@@ -333,7 +333,7 @@ function rayVerticalCylinder(o: Vec3, d: Vec3, cx: number, cz: number, r: number
  * roof footprint. Only rays coming from above the underside can hit it (the
  * targets are under the roof).
  */
-function rayRoof(venue: VenueConfig, o: Vec3, d: Vec3, y: number): number | null {
+export function rayRoof(venue: VenueConfig, o: Vec3, d: Vec3, y: number): number | null {
   if (o[1] <= y || Math.abs(d[1]) < 1e-9) return null;
   const t = (y - o[1]) / d[1];
   const x = o[0] + t * d[0];
@@ -344,7 +344,7 @@ function rayRoof(venue: VenueConfig, o: Vec3, d: Vec3, y: number): number | null
 }
 
 /** Ray vs an upright rectangle (a screen with its frame). */
-function rayRect(o: Vec3, d: Vec3, s: StaticOccluders["screens"][number]): number | null {
+export function rayRect(o: Vec3, d: Vec3, s: StaticOccluders["screens"][number]): number | null {
   const denom = d[0] * s.normal[0] + d[1] * s.normal[1] + d[2] * s.normal[2];
   if (Math.abs(denom) < 1e-9) return null;
   const t = ((s.center[0] - o[0]) * s.normal[0] + (s.center[1] - o[1]) * s.normal[1] + (s.center[2] - o[2]) * s.normal[2]) / denom;
@@ -355,7 +355,7 @@ function rayRect(o: Vec3, d: Vec3, s: StaticOccluders["screens"][number]): numbe
 }
 
 /** Ray vs a ring-slice solid, by marching along the ray (prisms are curved). */
-function rayPrismMarch(o: Vec3, d: Vec3, p: SectorPrism): number | null {
+export function rayPrismMarch(o: Vec3, d: Vec3, p: SectorPrism): number | null {
   const len = Math.hypot(d[0], d[1], d[2]);
   const steps = Math.ceil(len / MARCH_STEP);
   for (let i = 1; i < steps; i++) {

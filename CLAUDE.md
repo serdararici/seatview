@@ -73,8 +73,9 @@ Views are estimates and must always be labeled as such in the UI.
   stay English.
 - Quality bar: real `<button>`/`<a>`/`<label>` elements, text contrast >= 4.5:1,
   touch targets >= 44px, works at phone width, no emoji used as icons.
-- Every seat view must be labeled as an estimate ("Tahmini görünüm") and show
-  the venue's data status ("Örnek veri") when it is not verified.
+- Every seat view must be labeled as an estimate ("Tahmini görünüm") and say
+  in the seat card details that venue measurements are estimates while they are
+  not verified on site. Do not put an "Örnek veri" tag over the 3D scene.
 
 ## Notes
 - Planning notes live outside this repo in `../notes/`; do not move them here.

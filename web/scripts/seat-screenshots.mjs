@@ -1,7 +1,7 @@
 // Screenshots for the seat finding and audience features, saved to
 // ../screenshots/ (repo root): block letters (overview, top view), the seat
 // finder form, the block view (letters at the block edges, current one marked,
-// way back), the reduced-motion notice, and seats A 21/10, L 17/10, C 5/14 in
+// way back), the settings menu, the opened seat card, and seats A 21/10, L 17/10, C 5/14 in
 // the three audience modes, on desktop and phone. Prints the seat card's
 // sight-line text per seat.
 //
@@ -53,7 +53,10 @@ for (const device of Object.keys(devices)) {
     const shown = await visibleLabels(page);
     console.log(`${device} ${view}: labels shown ${shown.length}: ${shown.join(", ")}`);
     if (view === "overview") {
-      await page.click('button[aria-expanded]');
+      await page.click('button[aria-label="Ayarlar"]');
+      await page.screenshot({ path: path.join(out, `settings-${device}.png`) });
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => [...document.querySelectorAll('button[class*="finderIn"]')].find((b) => b.offsetParent)?.click());
       await new Promise((r) => setTimeout(r, 300));
       await page.screenshot({ path: path.join(out, `finder-${device}.png`) });
     }
@@ -66,20 +69,17 @@ for (const device of Object.keys(devices)) {
     console.log(`${device} block ${block}: labels shown ${shown.length}: ${shown.join(", ")}`);
     await page.close();
   }
-  {
-    // Reduced motion, no saved choice: the notice after the first jump.
-    const page = await open(device, `${venue}?debug=1&block=l`, "reduce");
-    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Tüm bloklar")?.click());
-    await new Promise((r) => setTimeout(r, 1200));
-    await page.screenshot({ path: path.join(out, `notice-${device}.png`) });
-    await page.close();
-  }
   for (const [name, link] of seats) {
     for (const crowd of crowds) {
       const page = await open(device, `${venue}?debug=1&seat=${link}&crowd=${crowd}`);
       await page.screenshot({ path: path.join(out, `seat-${name}-${crowd}-${device}.png`) });
+      if (crowd === "dolu") {
+        await page.click('section[aria-labelledby="seat-title"] [aria-expanded]');
+        await new Promise((r) => setTimeout(r, 1200));
+        await page.screenshot({ path: path.join(out, `seat-${name}-open-${device}.png`) });
+      }
       if (device === "desktop") {
-        const text = await page.evaluate(() => document.querySelector('[class*="sight"]')?.textContent?.replace(/\s+/g, " ").trim());
+        const text = await page.evaluate(() => document.querySelector('p[class*="sight"]')?.textContent?.replace(/\s+/g, " ").trim());
         console.log(`${name} ${crowd}: ${text}`);
       }
       await page.close();

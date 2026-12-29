@@ -92,13 +92,13 @@ export interface LabelStore {
   last: { x: number; y: number; shown: boolean; line: string }[];
   /** Cached sizes in px (measured once): button (touch area) and visible badge. */
   sizes: { w: number; h: number; bw: number; bh: number }[];
-  /** Overlay bars that labels must not hide under (top bar, bottom hint). */
+  /** Overlays that labels must not hide under: the top bar and the small corner button (phones). */
   top: HTMLElement | null;
-  bottom: HTMLElement | null;
+  corner: HTMLElement | null;
 }
 
 export function createLabelStore(): LabelStore {
-  return { els: [], lines: [], last: [], sizes: [], top: null, bottom: null };
+  return { els: [], lines: [], last: [], sizes: [], top: null, corner: null };
 }
 
 /** Anchor point of a block: middle row, center angle, a little above the floor. */
@@ -197,10 +197,13 @@ export function LabelTracker({
   useFrame(({ camera, size }) => {
     if (!enabled) return;
     const store = storeRef.current;
-    // Usable band between the top bar and the bottom hint.
+    // Usable area: below the top bar, clear of the corner button.
     const minY = store.top ? store.top.offsetHeight : 0;
-    const maxY = store.bottom ? store.bottom.offsetTop : size.height;
+    const maxY = size.height;
     const placed: Rect[] = [];
+    const c = store.corner;
+    // offsetWidth is 0 while the button is not displayed (wide screens).
+    if (c && c.offsetWidth > 0) placed.push({ x0: c.offsetLeft, y0: c.offsetTop, x1: c.offsetLeft + c.offsetWidth, y1: c.offsetTop + c.offsetHeight });
     const anchors = edge ? edges : centers;
     anchors.forEach((a, i) => {
       const el = store.els[i];

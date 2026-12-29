@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type KeyValueStore, MOTION_KEY, motionEnabled, readMotionChoice, showMotionNotice, writeMotionChoice } from "./motionSetting";
+import { type KeyValueStore, MOTION_KEY, motionEnabled, readMotionChoice, writeMotionChoice } from "./motionSetting";
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -15,14 +15,13 @@ const broken: KeyValueStore = {
 };
 
 describe("camera motion setting", () => {
-  it("follows the system without a saved choice", () => {
-    expect(motionEnabled(null, false)).toBe(true);
-    expect(motionEnabled(null, true)).toBe(false);
+  it("is on by default, whatever the system asks", () => {
+    expect(motionEnabled(null)).toBe(true);
   });
 
-  it("a saved choice always wins over the system", () => {
-    expect(motionEnabled(true, true)).toBe(true);
-    expect(motionEnabled(false, false)).toBe(false);
+  it("a saved choice always wins", () => {
+    expect(motionEnabled(true)).toBe(true);
+    expect(motionEnabled(false)).toBe(false);
   });
 
   it("saves and reads the choice", () => {
@@ -40,13 +39,5 @@ describe("camera motion setting", () => {
     expect(writeMotionChoice(broken, true)).toBe(false);
     expect(readMotionChoice(null)).toBeNull();
     expect(writeMotionChoice(null, true)).toBe(false);
-  });
-
-  it("offers the notice only after a jump the system caused, until dismissed", () => {
-    expect(showMotionNotice(null, true, true, false)).toBe(true);
-    expect(showMotionNotice(null, true, false, false)).toBe(false); // no jump yet
-    expect(showMotionNotice(null, true, true, true)).toBe(false); // dismissed
-    expect(showMotionNotice(false, true, true, false)).toBe(false); // the user chose "off"
-    expect(showMotionNotice(null, false, true, false)).toBe(false); // system allows motion
   });
 });

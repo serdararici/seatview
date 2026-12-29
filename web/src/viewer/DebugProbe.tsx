@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { type Person, seatedTop } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
+import { parseSeatLink } from "./navigation";
 
 interface DebugFrame {
   t: number;
@@ -28,6 +29,8 @@ declare global {
       textures: number;
       quality: string;
     };
+    /** Index of a seat link in the seat list (-1 if unknown). */
+    __seatviewIndex?: (link: string) => number;
     /** Screen position (CSS px) of a seat's pan or of the head of the person in it ("<block>:<row>:<number>"), or null. */
     __seatviewPoint?: (link: string, part: "seat" | "head") => [number, number] | null;
   }
@@ -44,10 +47,11 @@ export default function DebugProbe({ quality, seats, people }: { quality: string
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("debug") !== "1") return;
+    const indexOf = (link: string) => parseSeatLink(link, latest.current.seats) ?? -1;
+    window.__seatviewIndex = indexOf;
     window.__seatviewPoint = (link, part) => {
       const { camera: cam, size: sz, seats: all, people: ps } = latest.current;
-      const [b, row, n] = link.split(":");
-      const i = all.findIndex((s) => s.blockId === b && s.row === Number(row) && s.number === Number(n));
+      const i = indexOf(link);
       if (i === -1) return null;
       const s = all[i];
       const p = ps.find((x) => x.seatIndex === i);
