@@ -1,53 +1,110 @@
-// Data for the homepage venue list. Real venues come from /venues (one JSON
-// per venue); adding a venue needs only its JSON (and, optionally, an image at
-// public/images/venues/<slug>.webp). Server-side only.
+// Data for the homepage. Everything shown there about a venue or a seat is
+// calculated here from the venue JSON and the engine; nothing is typed by
+// hand. Server-side only.
 
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { generateSeatsForVenue } from "@/engine/generators";
 import { listVenueSlugs, loadVenue } from "@/engine/loadVenue";
-import type { DataStatus, VenueType } from "@/engine/types";
+import { seatViewInfo } from "@/engine/seatInfo";
+import { sightline, type SightLevel } from "@/engine/sightline";
+import type { VenueConfig, VenueType } from "@/engine/types";
+import { venueImages } from "@/venueImages";
+import { onPlan, seatPlan, type SeatPlan, viewCone } from "./plan";
+
+/** The venue of the opening and of the three seats. */
+export const FEATURED = "harbiye-acikhava";
+/** Where the opening video ends; the seat finder starts with the same seat. */
+export const OPENING_SEAT = { blockId: "l", row: 17, seat: 10 };
+/** Same moment, three seats: next to the stage, across from it, at the far side. */
+const COMPARED = [
+  { blockId: "c", row: 5, seat: 14 },
+  { blockId: "l", row: 17, seat: 10 },
+  { blockId: "p", row: 20, seat: 8 },
+];
+
+/** Turkish name of each venue type. */
+const VENUE_TYPE_LABEL: Record<VenueType, string> = {
+  amphitheater: "açıkhava tiyatrosu",
+  cinema: "sinema",
+  train: "tren",
+};
 
 export interface VenueSummary {
   slug: string;
   name: string;
   city: string;
-  type: VenueType;
+  typeLabel: string;
   seatCount: number;
-  dataStatus: DataStatus;
-  /** Public path of the venue image, if one exists. */
+  blockCount: number;
+  /** Distance from the stage front of the nearest and the farthest seat, m. */
+  nearest: number;
+  farthest: number;
   image: string | null;
 }
-
-/** Turkish name of each venue type, shown on the homepage and venue page. */
-export const VENUE_TYPE_LABEL: Record<VenueType, string> = {
-  amphitheater: "Açıkhava tiyatrosu",
-  cinema: "Sinema",
-  train: "Tren",
-};
 
 export function venueSummaries(): VenueSummary[] {
   return listVenueSlugs().map((slug) => {
     const venue = loadVenue(slug);
-    const image = `/images/venues/${slug}.webp`;
+    const seats = generateSeatsForVenue(venue);
+    const distances = seats.map((s) => seatViewInfo(venue, s).distance);
     return {
       slug,
       name: venue.name,
       city: venue.city,
-      type: venue.type,
-      seatCount: generateSeatsForVenue(venue).length,
-      dataStatus: venue.dataStatus,
-      image: existsSync(path.join(process.cwd(), "public", image)) ? image : null,
+      typeLabel: VENUE_TYPE_LABEL[venue.type],
+      seatCount: seats.length,
+      blockCount: venue.blocks.length,
+      nearest: Math.min(...distances),
+      farthest: Math.max(...distances),
+      image: venueImages(slug).day,
     };
   });
 }
 
-/** Venue kinds that are planned but not built yet. No names, no numbers. */
-export const UPCOMING = [
-  { kind: "concert-hall", label: "Konser salonu", note: "Salon ve balkon koltukları" },
-  { kind: "cinema", label: "Sinema", note: "Perdeye göre sıra ve koltuk" },
-  { kind: "train", label: "Tren", note: "Cam kenarı ve yön bilgisi" },
-  { kind: "bus", label: "Otobüs", note: "Hangi koltuk hangi tarafta" },
-] as const;
+export interface ComparedSeat {
+  /** Seat link of the venue page, "c:5:14". */
+  link: string;
+  block: string;
+  row: number;
+  seat: number;
+  image: string;
+  distance: number;
+  angleDeg: number;
+  facing: "front" | "side";
+  sight: SightLevel;
+  /** Share of the stage that is visible with a full audience, 0..1. */
+  visible: number;
+  /** Place on the plan (shares of its size) and the view cone (path data). */
+  at: [number, number];
+  cone: string;
+}
 
-export type UpcomingKind = (typeof UPCOMING)[number]["kind"];
+export function comparison(venue: VenueConfig): { plan: SeatPlan; seats: ComparedSeat[] } {
+  const all = generateSeatsForVenue(venue);
+  const images = venueImages(venue.id).seats;
+  const plan = seatPlan(venue);
+  const seats = COMPARED.flatMap(({ blockId, row, seat }) => {
+    const link = `${blockId}:${row}:${seat}`;
+    const index = all.findIndex((s) => s.blockId === blockId && s.row === row && s.number === seat);
+    // Missing seat or picture: leave it out rather than show a wrong one.
+    if (index === -1 || !images[link]) return [];
+    const info = seatViewInfo(venue, all[index]);
+    const sight = sightline(venue, all, index, "full");
+    return [
+      {
+        link,
+        block: venue.blocks.find((b) => b.id === blockId)!.label,
+        row,
+        seat,
+        image: images[link],
+        distance: info.distance,
+        angleDeg: info.angleDeg,
+        facing: info.facing,
+        sight: sight.level,
+        visible: sight.visible,
+        at: onPlan(plan, all[index]),
+        cone: viewCone(plan, all[index]),
+      },
+    ];
+  });
+  return { plan, seats };
+}

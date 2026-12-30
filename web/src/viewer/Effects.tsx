@@ -6,8 +6,8 @@
 // mapping is bypassed).
 
 import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
-import { ToneMappingMode } from "postprocessing";
-import type { ComponentProps } from "react";
+import { type EffectComposer as Composer, ToneMappingMode } from "postprocessing";
+import type { ComponentProps, Ref } from "react";
 import type { LightMode } from "@/theme";
 import SpeedBlur from "./SpeedBlur";
 
@@ -16,11 +16,13 @@ interface Props {
   /** Ambient occlusion (high tier only). */
   occlusion: boolean;
   moving: ComponentProps<typeof SpeedBlur>["moving"];
+  /** The composer, for compiling its passes ahead of the first frame. */
+  composer: Ref<Composer>;
 }
 
-export default function Effects({ light, occlusion, moving }: Props) {
+export default function Effects({ light, occlusion, moving, composer }: Props) {
   return (
-    <EffectComposer multisampling={4}>
+    <EffectComposer ref={composer} multisampling={4}>
       {occlusion ? <N8AO aoRadius={0.9} distanceFalloff={0.6} intensity={2.2} quality="performance" halfRes /> : <></>}
       <SpeedBlur moving={moving} />
       <Bloom

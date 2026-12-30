@@ -19,6 +19,7 @@ export const colors = {
   stone: "#E6EAE3", // secondary surfaces, hover
   line: "#C6CFC5", // borders and dividers (not for text)
   ink: "#10231C", // deep pine green: text, primary dark surfaces
+  night: "#060D0B", // shade over evening pictures, behind light text
   pine: "#1B3A2E", // lighter pine for dark panels and pressed states
   muted: "#4F6158", // secondary text (6.0:1 on limestone)
   roof: "#A9C7A4", // pale roof green: support color, never for text on limestone
@@ -61,8 +62,8 @@ export const fonts = {
   // three include the latin-ext subset (ç ğ ı İ ö ş ü).
   /** Headings: tall condensed grotesk. */
   display: "var(--font-big-shoulders), 'Arial Narrow', sans-serif",
-  /** Signature numerals (row, seat, steps): stencil cut, like the painted numbers. */
-  numeral: "var(--font-big-shoulders-stencil), var(--font-big-shoulders), sans-serif",
+  /** Signature numerals (row, seat, steps): stencil cut, like the painted numbers ("4" and "L" repaired). */
+  numeral: "var(--font-seatview-numerals), var(--font-big-shoulders-stencil), var(--font-big-shoulders), sans-serif",
   /** Body and controls. */
   body: "var(--font-instrument-sans), system-ui, sans-serif",
 } as const;
@@ -77,6 +78,13 @@ export const spacing = {
   xxl: 32,
   xxxl: 56,
   huge: 96,
+} as const;
+
+/** Page frame of the homepage: side margin, widest text column and the room between sections. */
+export const page = {
+  "--page-side": "clamp(16px, 4vw, 64px)",
+  "--page-width": "none",
+  "--space-section": "clamp(72px, 11vw, 160px)",
 } as const;
 
 /** Corner radii: small for controls, none for large surfaces (cut stone). */
@@ -181,6 +189,7 @@ export function cssVariables(): Record<string, string> {
   for (const [k, v] of Object.entries(fonts)) vars[`--font-${kebab(k)}`] = v;
   for (const [k, v] of Object.entries(spacing)) vars[`--space-${k}`] = `${v}px`;
   for (const [k, v] of Object.entries(radius)) vars[`--radius-${k}`] = `${v}px`;
+  Object.assign(vars, page);
   vars["--touch-target"] = `${touchTarget}px`;
   return vars;
 }

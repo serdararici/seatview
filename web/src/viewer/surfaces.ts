@@ -14,13 +14,23 @@ export interface SurfaceMaps {
   roughnessMap: THREE.Texture;
 }
 
+/** The images wait for the first picture of the scene (plain stand-ins until then). */
+let openGate = () => {};
+const gate = new Promise<void>((open) => (openGate = open));
+
+/** Starts loading the images (for the rest of the visit); resolves when those asked for so far are here or have failed. */
+export async function releaseSurfaces(): Promise<void> {
+  openGate();
+  await Promise.allSettled(loaded.values());
+}
+
 const loaded = new Map<SurfaceName, Promise<SurfaceMaps>>();
 
 function load(name: SurfaceName): Promise<SurfaceMaps> {
   let p = loaded.get(name);
   if (!p) {
     const loader = new THREE.TextureLoader();
-    p = Promise.all(["color", "normal", "rough"].map((m) => loader.loadAsync(`/textures/${name}-${m}.webp`))).then(([map, normalMap, roughnessMap]) => {
+    p = gate.then(() => Promise.all(["color", "normal", "rough"].map((m) => loader.loadAsync(`/textures/${name}-${m}.webp`)))).then(([map, normalMap, roughnessMap]) => {
       map.colorSpace = THREE.SRGBColorSpace;
       for (const t of [map, normalMap, roughnessMap]) {
         t.wrapS = t.wrapT = THREE.RepeatWrapping;

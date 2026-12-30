@@ -29,11 +29,9 @@ interface Props {
   beams: boolean;
   /** Load the real surface textures. */
   textures: boolean;
-  /** Full detail of the band set-up (off on weak devices). */
-  fine: boolean;
 }
 
-export default function StageSet({ venue, mode, beams, textures, fine }: Props) {
+export default function StageSet({ venue, mode, beams, textures }: Props) {
   const s = venue.scenery;
   const palette = scenePalettes[mode];
   const stage = venue.stage;
@@ -51,16 +49,15 @@ export default function StageSet({ venue, mode, beams, textures, fine }: Props) 
       stone,
       wall: boxUvMeters(new THREE.BoxGeometry(s.backWall.width, s.backWall.height, s.backWall.thickness)),
       truss: trussGeometry(s.truss),
-      gear: stageGearGeometry(s.stageGear, s.performers, stage.height, stage.position[2] - stage.depth + 0.3, fine),
       glow: glowTexture(),
     };
-  }, [s, stage, fine]);
+  }, [s]);
 
   useEffect(
     () => () => {
       if (!res) return;
-      const { roof, gear, ...rest } = res;
-      for (const x of [...Object.values(rest), roof.top, roof.under, gear.body, gear.metal]) x?.dispose();
+      const { roof, ...rest } = res;
+      for (const x of [...Object.values(rest), roof.top, roof.under]) x?.dispose();
     },
     [res],
   );
@@ -217,19 +214,35 @@ export default function StageSet({ venue, mode, beams, textures, fine }: Props) 
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
 
-      {/* Band set-up, cables and stand-in performers. */}
-      {res.gear.body && (
-        <mesh geometry={res.gear.body} castShadow receiveShadow>
+/** Band set-up, cables and stand-in performers (built after the first picture, see Later). `fine`: full detail. */
+export function StageGear({ venue, fine }: { venue: VenueConfig; fine: boolean }) {
+  const s = venue.scenery;
+  const stage = venue.stage;
+  const gear = useMemo(() => (s ? stageGearGeometry(s.stageGear, s.performers, stage.height, stage.position[2] - stage.depth + 0.3, fine) : null), [s, stage, fine]);
+  useEffect(
+    () => () => {
+      gear?.body?.dispose();
+      gear?.metal?.dispose();
+    },
+    [gear],
+  );
+  return (
+    <>
+      {gear?.body && (
+        <mesh geometry={gear.body} castShadow receiveShadow>
           <meshStandardMaterial vertexColors roughness={0.72} />
         </mesh>
       )}
-      {res.gear.metal && (
-        <mesh geometry={res.gear.metal} castShadow>
+      {gear?.metal && (
+        <mesh geometry={gear.metal} castShadow>
           <meshStandardMaterial vertexColors roughness={0.28} metalness={0.9} side={THREE.DoubleSide} />
         </mesh>
       )}
-    </group>
+    </>
   );
 }
 

@@ -11,11 +11,14 @@
 // phones, a hint on the first visit that lets clicks through, and the seat
 // card (a slim strip on phones), shown once the camera has arrived.
 // A picked seat glows for a moment before the camera leaves for it.
+// Loading: a picture of the view first (Poster), then the live scene with what
+// it cannot do without, then band, trees, city and surface textures (Later).
 
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { EffectComposer } from "postprocessing";
 import type * as THREE from "three";
 import type { AudienceMode } from "@/engine/audience";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
@@ -23,12 +26,15 @@ import { audienceFor } from "@/engine/audience";
 import { buildPickScene } from "@/engine/pick";
 import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
+import type { VenueImages } from "@/venueImages";
 import Audience, { isNearSeat, NEAR_RADIUS } from "./Audience";
 import { BlockLabelButtons, createLabelStore, LabelTracker, labelOrder } from "./BlockLabels";
 import CameraRig from "./CameraRig";
+import CaptureProbe, { captureRequested } from "./CaptureProbe";
 import DebugProbe from "./DebugProbe";
-import MaskProbe from "./MaskProbe";
 import EndBlocks from "./EndBlocks";
+import Later from "./Later";
+import MaskProbe from "./MaskProbe";
 import type { MoveKind } from "./cameraPath";
 import { HINT_MS, HINT_TEXT, takeFirstHint } from "./firstHint";
 import { blockName, CROWD_PARAM, seatLabel } from "./labels";
@@ -51,6 +57,7 @@ import {
 import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
 import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
 import PickProbe from "./PickProbe";
+import Poster, { type LoadStep } from "./Poster";
 import Precompile from "./Precompile";
 import City from "./scenery/City";
 import Colonnade from "./scenery/Colonnade";
@@ -58,7 +65,7 @@ import Lighting from "./scenery/Lighting";
 import Plateau from "./scenery/Plateau";
 import SceneEnvironment from "./scenery/SceneEnvironment";
 import Sky from "./scenery/Sky";
-import StageSet from "./scenery/StageSet";
+import StageSet, { StageGear } from "./scenery/StageSet";
 import Terrain from "./scenery/Terrain";
 import Trees from "./scenery/Trees";
 import SeatCard from "./SeatCard";
@@ -68,6 +75,7 @@ import SeatInstances from "./SeatInstances";
 import SeatPicker from "./SeatPicker";
 import styles from "./SeatScene.module.css";
 import SettingsMenu, { LightToggle } from "./SettingsMenu";
+import { releaseSurfaces } from "./surfaces";
 import VenueModel from "./VenueModel";
 
 /** Post-processing, a separate download that weak devices skip. */
@@ -79,6 +87,7 @@ const GLOW_MS = 300;
 interface Props {
   venue: VenueConfig;
   seats: Seat[];
+  images: VenueImages;
 }
 
 /** What this page keeps in history.state: how many entries it added before this one. */
@@ -92,7 +101,7 @@ function historyDepth(state: unknown): number {
   return e?.seatview ? (e.depth ?? 0) : 0;
 }
 
-export default function SeatScene({ venue, seats }: Props) {
+export default function SeatScene({ venue, seats, images }: Props) {
   // Current view and the camera move that leads to it (set together).
   const [nav, setNavState] = useState<{ at: NavState; kind: MoveKind }>({ at: OVERVIEW, kind: "orbit" });
   const { view, blockId, seat: selected } = nav.at;
@@ -100,11 +109,27 @@ export default function SeatScene({ venue, seats }: Props) {
   const depth = useRef(0);
   const [light, setLight] = useState<LightMode>("evening");
   const [quality, setQuality] = useState<Quality>("high");
-  // The scene waits for the quality guess, so weak devices never load what they do not need.
-  const [measured, setMeasured] = useState(false);
-  // Frames are drawn once all shaders are compiled (see Precompile).
-  const [compiled, setCompiled] = useState(false);
-  const onCompiled = useCallback(() => setCompiled(true), []);
+  // Start-up, step by step. The scene waits for the quality guess, so weak
+  // devices never load what they do not need; frames are drawn once all
+  // shaders are compiled (see Precompile).
+  const [loadStep, setLoadStep] = useState<LoadStep>("page");
+  const [complete, setComplete] = useState(false);
+  const [capture, setCapture] = useState(false);
+  const measured = loadStep !== "page";
+  const compiled = loadStep === "compiled" || loadStep === "live";
+  const live = loadStep === "live";
+  const composer = useRef<EffectComposer>(null);
+  const onBuilt = useCallback(() => setLoadStep("built"), []);
+  const onCompiled = useCallback(() => setLoadStep("compiled"), []);
+  const onLive = useCallback(() => setLoadStep("live"), []);
+  // Trees and city wait for the band, the texture images for both: each builds on an idle page.
+  const [bandShown, setBandShown] = useState(false);
+  const onBand = useCallback(() => setBandShown(true), []);
+  const onScenery = useCallback(() => {
+    window.__seatviewComplete = true;
+    // Two frames later the textures are on the surfaces as well.
+    releaseSurfaces().then(() => requestAnimationFrame(() => requestAnimationFrame(() => setComplete(true))));
+  }, []);
   const [cuts, setCuts] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [crowd, setCrowd] = useState<AudienceMode>("full");
@@ -189,6 +214,7 @@ export default function SeatScene({ venue, seats }: Props) {
     const at = navFromSearch(params, seats, blockIds);
     /* eslint-disable react-hooks/set-state-in-effect */
     setSavedMotion(readMotionChoice(browserStore()));
+    setCapture(captureRequested());
     setNavState({ at, kind: moveKindFor("overview", at.view) });
     if (linkedLight === "day" || linkedLight === "evening") setLight(linkedLight);
     if (linkedCrowd) setCrowd(linkedCrowd);
@@ -330,18 +356,20 @@ export default function SeatScene({ venue, seats }: Props) {
   const pickScene = useMemo(() => buildPickScene(venue, seats, people, (i) => !isNearSeat(seats, nearCenters, i, Math.max(NEAR_RADIUS, q.midRadius))), [venue, seats, people, nearCenters, q.midRadius]);
 
   return (
-    <div className={styles.root}>
+    <main className={styles.root} data-overlay>
       <Canvas
         className={styles.canvas}
+        data-canvas
+        role="group"
         camera={{ fov: CAMERA_FOV, near: 0.1, far: 4000 }}
         dpr={q.dpr}
-        frameloop={compiled ? "always" : "never"}
+        frameloop={compiled && !capture ? "always" : "never"}
         shadows={q.shadowMap > 0 ? "soft" : false}
         aria-label={`${venue.name} 3B görünümü`}
         onCreated={({ gl }) => {
           // Guess the quality tier from the device once the GL context exists.
           setQuality(detectQuality(gl.getContext()));
-          setMeasured(true);
+          setLoadStep("device");
         }}
       >
         {/* Nothing is built before the tier is known (and the post-processing code is there):
@@ -359,13 +387,11 @@ export default function SeatScene({ venue, seats }: Props) {
             <Lighting venue={venue} mode={light} shadowMap={q.shadowMap} />
             {q.environment && <SceneEnvironment mode={light} />}
             <Terrain venue={venue} mode={light} textures={q.textures} />
-            <Trees venue={venue} mode={light} share={q.treeShare} cards={q.leafCards} castShadow={q.treeShadows} />
-            <City venue={venue} mode={light} share={q.cityShare} />
             <VenueModel venue={venue} mode={light} textures={q.textures} />
             <EndBlocks venue={venue} />
             <Colonnade venue={venue} mode={light} textures={q.textures} glow={q.beams} />
             <Plateau venue={venue} mode={light} />
-            <StageSet venue={venue} mode={light} beams={q.beams} textures={q.textures} fine={q.beams} />
+            <StageSet venue={venue} mode={light} beams={q.beams} textures={q.textures} />
             <SeatInstances
               seats={seats}
               seatColor={venue.appearance.seatColor}
@@ -391,15 +417,26 @@ export default function SeatScene({ venue, seats }: Props) {
               onArrive={onArrive}
               sheetHeight={cardOn ? sheetHeight : 0}
             />
-            {q.postprocessing && <Effects light={light} occlusion={q.occlusion} moving={moving} />}
+            <CaptureProbe />
+            <Later when={live} buffered={q.postprocessing} onShown={onBand}>
+              <StageGear venue={venue} fine={q.beams} />
+            </Later>
+            <Later when={bandShown} buffered={q.postprocessing} onShown={onScenery}>
+              <Trees venue={venue} mode={light} share={q.treeShare} cards={q.leafCards} castShadow={q.treeShadows} />
+              <City venue={venue} mode={light} share={q.cityShare} />
+            </Later>
+            {q.postprocessing && <Effects light={light} occlusion={q.occlusion} moving={moving} composer={composer} />}
             <DebugProbe quality={quality} seats={seats} people={people} />
             <MaskProbe venue={venue} seats={seats} />
             <WhenDrawn onDrawn={onDrawn} />
             <PickProbe ignore={seat ? selected : null} />
-            <Precompile buffered={q.postprocessing} onReady={onCompiled} />
+            {compiled && <FirstFrame onLive={onLive} />}
+            <Precompile buffered={q.postprocessing} composer={composer} onStart={onBuilt} onReady={onCompiled} />
           </Suspense>
         )}
       </Canvas>
+
+      <Poster images={images} step={loadStep} complete={complete} />
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}
 
@@ -525,7 +562,7 @@ export default function SeatScene({ venue, seats }: Props) {
           onHeight={setSheetHeight}
         />
       )}
-    </div>
+    </main>
   );
 }
 
@@ -601,6 +638,15 @@ function ViewCamera({
       onArrive={onArrive}
     />
   );
+}
+
+/** Calls back when the first frame has been drawn (at the start of the second). */
+function FirstFrame({ onLive }: { onLive: () => void }) {
+  const frames = useRef(0);
+  useFrame(() => {
+    if (++frames.current === 2) onLive();
+  });
+  return null;
 }
 
 /**

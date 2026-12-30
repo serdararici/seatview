@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { generateSeatsForVenue } from "@/engine/generators";
 import { listVenueSlugs, loadVenue, VenueNotFoundError } from "@/engine/loadVenue";
 import type { VenueConfig } from "@/engine/types";
+import { venueImages } from "@/venueImages";
 import SeatScene from "@/viewer/SeatScene";
 
 // Opt out of instant-navigation validation: this page reads `params` outside
@@ -39,5 +40,5 @@ export default async function VenuePage({ params }: PageProps<"/venue/[slug]">) 
   const venue = getVenueOr404((await params).slug);
   // Seats are computed on the server and sent to the client as plain data.
   const seats = generateSeatsForVenue(venue);
-  return <SeatScene venue={venue} seats={seats} />;
+  return <SeatScene venue={venue} seats={seats} images={venueImages(venue.id)} />;
 }

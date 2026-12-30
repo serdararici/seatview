@@ -2,12 +2,11 @@
 
 // "Biletindeki koltuğu bul": pick block, row and seat with native selects,
 // which work fully with keyboard and screen readers (seats in the 3D scene
-// cannot be picked that way). Only values that exist can be chosen: the row
-// list follows the block, the seat list follows the row.
+// cannot be picked that way). The choice itself lives in seatChoice.ts.
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { rowNumber, seatsInRow } from "@/engine/generators/amphitheater";
+import { useEffect, useId, useRef } from "react";
 import type { BlockConfig, VenueConfig } from "@/engine/types";
+import { useSeatChoice } from "./seatChoice";
 import styles from "./SeatScene.module.css";
 
 interface Props {
@@ -19,23 +18,10 @@ interface Props {
   onClose: () => void;
 }
 
-/** Blocks in reading order for the list: A, B, C, C Sağ, … (Turkish collation). */
-function sortedBlocks(venue: VenueConfig): BlockConfig[] {
-  return [...venue.blocks].sort((a, b) => a.label.localeCompare(b.label, "tr"));
-}
-
 export default function SeatFinder({ venue, initialBlock, name, onFind, onClose }: Props) {
   const id = useId();
-  const blocks = useMemo(() => sortedBlocks(venue), [venue]);
-  const [blockId, setBlockId] = useState(initialBlock ?? blocks[0].id);
-  const block = venue.blocks.find((b) => b.id === blockId)!;
-  const rows = useMemo(() => Array.from({ length: block.rows }, (_, i) => rowNumber(block, i)), [block]);
-  const [row, setRow] = useState(rows[0]);
-  // Keep the row valid when the block changes (rows differ per block).
-  const validRow = rows.includes(row) ? row : rows[0];
-  const seatCount = seatsInRow(block, validRow - block.firstRowNumber);
-  const [seat, setSeat] = useState(1);
-  const validSeat = Math.min(seat, seatCount);
+  const choice = useSeatChoice(venue.blocks, { blockId: initialBlock ?? undefined });
+  const { block, row, seat } = choice;
   const first = useRef<HTMLSelectElement>(null);
 
   // Focus the first field when the panel opens; Escape closes it.
@@ -62,13 +48,13 @@ export default function SeatFinder({ venue, initialBlock, name, onFind, onClose 
         className={styles.finderForm}
         onSubmit={(e) => {
           e.preventDefault();
-          onFind(blockId, validRow, validSeat);
+          onFind(block.id, row, seat);
         }}
       >
         <label className={styles.field}>
           <span>Blok</span>
-          <select ref={first} value={blockId} onChange={(e) => setBlockId(e.target.value)}>
-            {blocks.map((b) => (
+          <select ref={first} value={block.id} onChange={(e) => choice.setBlockId(e.target.value)}>
+            {choice.blocks.map((b) => (
               <option key={b.id} value={b.id}>
                 {name(b)}
               </option>
@@ -77,8 +63,8 @@ export default function SeatFinder({ venue, initialBlock, name, onFind, onClose 
         </label>
         <label className={styles.field}>
           <span>Sıra</span>
-          <select value={validRow} onChange={(e) => setRow(Number(e.target.value))}>
-            {rows.map((r) => (
+          <select value={row} onChange={(e) => choice.setRow(Number(e.target.value))}>
+            {choice.rows.map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>
@@ -87,8 +73,8 @@ export default function SeatFinder({ venue, initialBlock, name, onFind, onClose 
         </label>
         <label className={styles.field}>
           <span>Koltuk</span>
-          <select value={validSeat} onChange={(e) => setSeat(Number(e.target.value))}>
-            {Array.from({ length: seatCount }, (_, i) => i + 1).map((n) => (
+          <select value={seat} onChange={(e) => choice.setSeat(Number(e.target.value))}>
+            {choice.seatNumbers.map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
@@ -96,7 +82,7 @@ export default function SeatFinder({ venue, initialBlock, name, onFind, onClose 
           </select>
         </label>
         <p className={styles.finderNote} aria-live="polite">
-          {name(block)}, {validRow}. sırada {seatCount} koltuk var.
+          {name(block)}, {row}. sırada {choice.seatNumbers.length} koltuk var.
         </p>
         <button type="submit" className={styles.primary}>
           Koltuğa git
