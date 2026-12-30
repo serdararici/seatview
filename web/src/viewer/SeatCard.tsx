@@ -8,19 +8,15 @@
 // It mounts closed for every seat. The audience switch comes first in the open
 // card: its effect shows in the scene right away.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AudienceMode } from "@/engine/audience";
 import { seatViewInfo } from "@/engine/seatInfo";
 import { type Occluder, type SightLevel, sightline } from "@/engine/sightline";
 import type { Seat, VenueConfig } from "@/engine/types";
+import { Chevron, useSheet, useSheetSwipe } from "@/ui/sheet";
 import { blockName, CROWD_PARAM } from "./labels";
 import { seatLink } from "./navigation";
 import styles from "./SeatScene.module.css";
-
-/** Phones: the card is a bottom sheet (same breakpoint as the CSS). */
-const SHEET_QUERY = "(max-width: 719px)";
-/** Vertical finger travel (px) that opens or closes the sheet. */
-const SWIPE_MIN = 24;
 
 const CROWD_LABEL: Record<AudienceMode, string> = { empty: "Boş", full: "Dolu", tall: "Önümde uzun biri var" };
 const SIGHT_LABEL: Record<SightLevel, string> = { clear: "Görüş açık", partial: "Görüş kısmen kapalı", restricted: "Görüş kısıtlı" };
@@ -33,18 +29,6 @@ const REASON_LABEL: Record<Occluder, string> = {
   booth: "teknik kabin",
   wall: "duvar ve çit",
 };
-
-function useSheet(): boolean {
-  return useSyncExternalStore(
-    (notify) => {
-      const m = window.matchMedia(SHEET_QUERY);
-      m.addEventListener("change", notify);
-      return () => m.removeEventListener("change", notify);
-    },
-    () => window.matchMedia(SHEET_QUERY).matches,
-    () => false,
-  );
-}
 
 interface Props {
   venue: VenueConfig;
@@ -95,22 +79,7 @@ export default function SeatCard({ venue, seats, index, crowd, onCrowd, onHeight
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
-  // Swipe on the sheet. A swipe down inside the body only closes it from its
-  // scroll top (otherwise the finger is scrolling the text).
-  const swipe = useRef<{ y: number; atTop: boolean } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => {
-    const inBody = body.current?.contains(e.target as Node) ?? false;
-    swipe.current = { y: e.touches[0].clientY, atTop: !inBody || (body.current?.scrollTop ?? 0) <= 0 };
-  };
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const s = swipe.current;
-    swipe.current = null;
-    if (!s || !sheet) return;
-    const dy = e.changedTouches[0].clientY - s.y;
-    if (Math.abs(dy) < SWIPE_MIN) return;
-    if (dy < 0 && !open) setOpen(true);
-    else if (dy > 0 && open && s.atTop) setOpen(false);
-  };
+  const swipe = useSheetSwipe(body, sheet, open, setOpen);
 
   const share = async () => {
     const url = new URL(window.location.href);
@@ -173,7 +142,7 @@ export default function SeatCard({ venue, seats, index, crowd, onCrowd, onHeight
 
   if (sheet) {
     return (
-      <section ref={ref} className={styles.card} aria-labelledby="seat-title" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <section ref={ref} className={styles.card} aria-labelledby="seat-title" {...swipe}>
         <h2 className={styles.stripHead}>
           <button type="button" className={styles.strip} aria-expanded={open} aria-controls="seat-details" onClick={() => setOpen(!open)}>
             <span id="seat-title" className={styles.stripSeat}>
@@ -183,7 +152,7 @@ export default function SeatCard({ venue, seats, index, crowd, onCrowd, onHeight
               {summary}
               <span className={styles.estimate}>Tahmini görünüm</span>
             </span>
-            <Chevron up={!open} />
+            <Chevron up={!open} className={styles.icon} />
           </button>
         </h2>
         <div id="seat-details" ref={body} className={styles.cardBody} hidden={!open}>
@@ -224,7 +193,7 @@ export default function SeatCard({ venue, seats, index, crowd, onCrowd, onHeight
         <p>{summary}</p>
         <button type="button" className={styles.detailOpen} aria-expanded={open} aria-controls="seat-details" onClick={() => setOpen(!open)}>
           Detay
-          <Chevron up={!open} />
+          <Chevron up={!open} className={styles.icon} />
         </button>
       </div>
 
@@ -233,14 +202,5 @@ export default function SeatCard({ venue, seats, index, crowd, onCrowd, onHeight
         <p className={styles.dragHint}>Etrafına bakmak için sürükle ya da ok tuşlarını kullan.</p>
       </div>
     </section>
-  );
-}
-
-/** Points to where the card will grow or shrink (decorative; aria-expanded carries the state). */
-function Chevron({ up }: { up: boolean }) {
-  return (
-    <svg className={styles.icon} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-      <path d={up ? "M4.5 12.5 10 7l5.5 5.5" : "M4.5 7.5 10 13l5.5-5.5"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-    </svg>
   );
 }

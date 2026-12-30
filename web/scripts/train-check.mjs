@@ -91,12 +91,40 @@ async function states(size) {
   });
   check(free === "koltuk-5-13a", `${size}: the seat of the link is in view and not covered (${free})`);
   await shot(b, "seat");
+  if (sizes[size].width < 720) {
+    // Phones: a slim strip first, all facts on tap; Escape closes the facts, then the seat.
+    const strip = () =>
+      b.evaluate(() => {
+        const e = document.querySelector("section[aria-labelledby=koltuk-baslik]");
+        const t = e.querySelector("button");
+        return { height: e.getBoundingClientRect().height, text: t.innerText.replace(/\s+/g, " ").trim(), open: t.getAttribute("aria-expanded"), facts: e.querySelector("dl").checkVisibility() };
+      });
+    let s = await strip();
+    check(s.height <= 100 && !s.facts && s.open === "false", `${size}: slim card, ${s.height} px`);
+    check(/^5\. vagon, 13a Camı tam, doğrulanmadı Ters gidiş$/.test(s.text), `${size}: slim card says "${s.text}"`);
+    await b.tap("section[aria-labelledby=koltuk-baslik] button");
+    await settle(b);
+    s = await strip();
+    check(s.facts && s.open === "true" && (await facts(b))["Yeri"] === "Cam tarafı", `${size}: a tap opens all facts (${Math.round(s.height)} px)`);
+    await layout(b, `${size}, open card`);
+    await shot(b, "seat-open");
+    await b.keyboard.press("Escape");
+    await settle(b);
+    check((await strip()).open === "false" && search(b).includes("koltuk=13a"), `${size}: Escape closes the facts, the seat stays`);
+    await b.tap("section[aria-labelledby=koltuk-baslik] button");
+    await settle(b);
+  }
   await b.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await click(b, "Kapat");
   await click(b, "Camı tam");
   await settle(b);
   await shot(b, "filter", true);
   await b.close();
+  const l = await open(size, "?tren=8&yon=sag&vagon=2&koltuk=1a");
+  await settle(l);
+  await layout(l, `${size}, loca seat`);
+  await shot(l, "loca");
+  await l.close();
   const c = await open(size, "?tren=6&yon=bilinmiyor&vagon=1");
   await shot(c, "six", true);
   await c.close();
@@ -135,6 +163,15 @@ async function seats() {
   await settle(page);
   f = await facts(page);
   check(f["Sıranın camı"] === "Bilmiyoruz" && f["Yeri"] === "Koridor tarafı", `aisle seat in an unlisted row: ${JSON.stringify(f)}`);
+
+  // Compartments: the window is only drawn on the ticket screen, so it is no "clear" one.
+  const loca = await open("desktop", "?tren=8&yon=sag&vagon=2&koltuk=1a");
+  check((await facts(loca)).Cam === "Çizimde pencere var, trende doğrulanmadı", `loca: ${(await facts(loca)).Cam}`);
+  check((await loca.$$eval('[role=group] [data-state="drawn"]', (e) => e.length)) === 3, "loca: one drawn window per compartment");
+  await click(loca, "Camı tam");
+  await settle(loca);
+  check((await loca.$eval("#koltuk-2-1a", (b) => b.dataset.match)) === "false", "loca: not in the filter for clear windows");
+  await loca.close();
 
   // Search: "4" and "9H", "2A", "1a".
   const find = async (car, seat) => {

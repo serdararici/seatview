@@ -55,6 +55,18 @@ const DRAWINGS: Record<UpcomingKind, Drawing> = {
     ),
     near: <path d="M12 76V62c0-4 3-6 7-6h26c4 0 7 2 7 6v14M20 56v-5h24v5M68 76V62c0-4 3-6 7-6h26c4 0 7 2 7 6v14M76 56v-5h24v5" />,
   },
+  // Rounded cabin windows with the wing and a cloud outside; seat backs with headrests below.
+  plane: {
+    view: (
+      <>
+        <rect x="8" y="6" width="28" height="38" rx="12" />
+        <rect x="46" y="6" width="28" height="38" rx="12" />
+        <rect x="84" y="6" width="28" height="38" rx="12" />
+        <path d="M46 35l28-9M50.500 41l23.500-9M66 28.600l3-10.600h4.500M84 23.500l17-5.500 3-8M84 29l20-6.500M14 26h13a4 4 0 0 0-1-7.800 5.500 5.500 0 0 0-10.500 1.300A3.300 3.300 0 0 0 14 26z" />
+      </>
+    ),
+    near: <path d="M6 76V65c0-4 2-6 6-6h20c4 0 6 2 6 6v11M13 59v-3c0-2 1-3 3-3h12c2 0 3 1 3 3v3M44 76V65c0-4 2-6 6-6h20c4 0 6 2 6 6v11M51 59v-3c0-2 1-3 3-3h12c2 0 3 1 3 3v3M82 76V65c0-4 2-6 6-6h20c4 0 6 2 6 6v11M89 59v-3c0-2 1-3 3-3h12c2 0 3 1 3 3v3" />,
+  },
 };
 
 export default function UpcomingDrawing({ kind, className }: { kind: UpcomingKind; className?: string }) {

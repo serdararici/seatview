@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { HAIR, HAIR_STYLES, NECK, type PersonLook, phoneOf, type Placement } from "@/engine/people/body";
 import type { Vec3 } from "@/engine/types";
-import { crowdPalette, type LightMode, scenePalettes } from "@/theme";
+import { type LightMode, scenePalettes } from "@/theme";
 import { compileQuietly } from "../compile";
 import type { Quality } from "../quality";
 import { withStageGlow } from "../stageGlow";
@@ -24,18 +24,11 @@ import { HAIR_VARIANTS } from "./hair";
 import { partGeometry, prepareParts } from "./library";
 import { peopleMaterials } from "./materials";
 import { partName } from "./parts";
+import { chance, type Group, headColor, type Layer, piecesOf, type SeatedPerson, skinColor, topColor, trouserColor } from "./pieces";
 import { type Detail, personPart } from "./plain";
 import type { Lod } from "./shapes";
 
-export interface SeatedPerson {
-  /** Id of the caller, e.g. the seat index. */
-  id: number;
-  look: PersonLook;
-  place: Placement;
-  /** Which version of the hair, 0..HAIR_VERSIONS-1; neighbors should differ (engine/people/variety.ts). */
-  version: number;
-}
-
+export type { SeatedPerson } from "./pieces";
 export const HAIR_VERSIONS = HAIR_VARIANTS;
 
 /** People this close to the viewer get the finest meshes, m. */
@@ -57,23 +50,6 @@ const scaleVector = new THREE.Vector3();
 const scaleOf = (s: number) => scaleVector.setScalar(s);
 const newMatrices = () => ({ legs: new THREE.Matrix4(), body: new THREE.Matrix4(), head: new THREE.Matrix4() });
 
-const fract = (x: number) => x - Math.floor(x);
-/** A steady random number per person, 0..1. */
-const chance = (id: number, k: number) => fract(Math.sin(id * 7.13 + k * 3.7) * 4371.3);
-
-/** Color of what a person wears on the head. */
-function headColor({ look: p, version }: SeatedPerson): THREE.Color {
-  if (p.hairStyle === HAIR.scarf) return color.set(crowdPalette.scarves[(p.clothes + version) % crowdPalette.scarves.length]);
-  if (p.hairStyle === HAIR.cap) return color.set(crowdPalette.caps[(p.clothes + version) % crowdPalette.caps.length]);
-  return hairColor(p.hair, version);
-}
-/** Neighbors with the same hair color still differ a little in shade. */
-function hairColor(hair: number, version: number): THREE.Color {
-  return color.set(crowdPalette.hair[hair]).multiplyScalar([1, 0.78, 1.3, 0.9, 1.14][version % 5]);
-}
-const topColor = (p: SeatedPerson) => color.set(crowdPalette.clothes[p.look.clothes]).multiplyScalar(0.75 + 0.5 * chance(p.id, 0));
-const trouserColor = (p: SeatedPerson) => color.set(crowdPalette.trousers[p.look.clothes % crowdPalette.trousers.length]);
-const skinColor = (p: SeatedPerson) => color.set(crowdPalette.skin[p.look.skin]);
 /** Width of the simple models for slim, average and broad people. */
 const BUILD_WIDTH = [0.92, 1, 1.07];
 
@@ -115,9 +91,10 @@ function buildSimple(people: SeatedPerson[], detail: Detail): THREE.InstancedMes
     const falls = s === HAIR.long || s === HAIR.bob;
     if (detail === "low") return falls ? HAIR.long : HAIR.short;
     if (detail === "nearLow") return falls ? HAIR.long : s === HAIR.scarf || s === HAIR.cap ? s : HAIR.short;
-    return s === HAIR.bald ? HAIR.buzz : s;
+    return s;
   };
   for (const style of HAIR_STYLES) {
+    if (style === HAIR.shaved) continue; // nothing on the skin
     const who = everyone.filter((i) => shapeOf(people[i]) === style);
     add(personPart("head", style, detail), style === HAIR.scarf || style === HAIR.cap ? mat("cloth", 0.95) : mat("hair", 0.74), who, (i) => matrices[i].head, headColor);
   }
@@ -146,27 +123,6 @@ function buildPhones(people: SeatedPerson[], mode: LightMode): THREE.InstancedMe
 }
 
 // --- Detailed people ---------------------------------------------------------
-
-type Layer = "cloth" | "skin" | "hair";
-type Group = "legs" | "body" | "head";
-
-/** Everything a person is made of up close: part, material, group and color. */
-function piecesOf(p: SeatedPerson, lod: Lod): { name: string; layer: Layer; group: Group; tint: THREE.Color; seed: number }[] {
-  const { look } = p;
-  const seed = chance(p.id, 4);
-  const piece = (name: string, layer: Layer, group: Group, tint: THREE.Color, s = seed) => ({ name, layer, group, tint: tint.clone(), seed: s });
-  const out = [
-    piece(partName.garment(look.top, look.build, look.pose, lod), "cloth", "body", topColor(p)),
-    piece(partName.legs(look.build, lod), "cloth", "legs", trouserColor(p)),
-    piece(partName.limbs(look.top, look.pose, lod), "skin", "body", skinColor(p)),
-    piece(partName.face(look.male && look.hairStyle !== HAIR.scarf, p.version, look.hairStyle !== HAIR.scarf, lod), "skin", "head", skinColor(p)),
-  ];
-  const covered = look.hairStyle === HAIR.scarf || look.hairStyle === HAIR.cap;
-  if (covered) out.push(piece(partName.cover(look.hairStyle, p.version, lod), "cloth", "head", headColor(p)));
-  if (look.hairStyle !== HAIR.scarf) out.push(piece(partName.hair(look.hairStyle, p.version, lod), "hair", "head", hairColor(look.hair, p.version)));
-  if (look.wrap) out.push(piece(partName.wrap(lod), "cloth", "body", color.set(crowdPalette.scarves[(look.clothes + 3) % crowdPalette.scarves.length])));
-  return out;
-}
 
 /** The parts still missing for some people, by name. */
 function partNames(people: { person: SeatedPerson; lod: Lod }[]): string[] {
@@ -213,7 +169,7 @@ class Crowd {
         parts: list.map((x) => {
           const { batch, ids } = layers[x.layer]!;
           const at = batch.addInstance(ids.get(x.name)!);
-          batch.setColorAt(at, rgba.set(x.tint.r, x.tint.g, x.tint.b, x.layer === "cloth" ? x.seed : 1));
+          batch.setColorAt(at, rgba.set(x.tint.r, x.tint.g, x.tint.b, x.seed));
           batch.userData.seatOf[at] = person.id;
           return { batch, at, group: x.group };
         }),
@@ -327,7 +283,7 @@ export default function SeatedPeople({ people, focus, radius, quality, mode, det
     if (!detailed || low) return;
     const lods: Lod[] = quality === "high" ? ["fine", "plain"] : ["plain"];
     prepareParts(
-      lods.flatMap((lod) => HAIR_STYLES.filter((s) => s !== HAIR.scarf).flatMap((s) => Array.from({ length: HAIR_VERSIONS }, (_, v) => partName.hair(s, v, lod)))),
+      lods.flatMap((lod) => HAIR_STYLES.filter((s) => s !== HAIR.scarf && s !== HAIR.shaved).flatMap((s) => Array.from({ length: HAIR_VERSIONS }, (_, v) => partName.hair(s, v, lod)))),
       false,
     );
   }, [detailed, low, quality]);

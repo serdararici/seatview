@@ -32,7 +32,7 @@
   font: 600 0.9375rem/1 var(--font-body);
   cursor: pointer;
   /* Room for the card at the bottom of phones. */
-  scroll-margin: 6rem 0 24rem;
+  scroll-margin: 6rem 0 9rem;
 }
 
 /* The thick edge is the back of the seat. */
@@ -99,6 +99,13 @@
 
 .window[data-state="partial"] {
   background: linear-gradient(var(--color-ink) 50%, var(--color-roof) 50%);
+}
+
+/* Only on the drawing of the ticket screen: a frame without glass. */
+.window[data-state="drawn"] {
+  border: 1px solid var(--color-muted);
+  outline: 1px solid var(--color-muted);
+  outline-offset: -4px;
 }
 
 .window[data-state="wall"] {

@@ -32,7 +32,7 @@ export const HEAD_RADIUS = 0.095;
 export const REFERENCE_STATURE = 1.7;
 
 /** What a person wears on the head; the index is PersonLook.hairStyle. */
-export const HAIR = { short: 0, long: 1, buzz: 2, tied: 3, scarf: 4, cap: 5, bob: 6, bun: 7, curly: 8, bald: 9 } as const;
+export const HAIR = { short: 0, long: 1, buzz: 2, tied: 3, scarf: 4, cap: 5, bob: 6, bun: 7, curly: 8, bald: 9, shaved: 10 } as const;
 export const HAIR_STYLES: number[] = Object.values(HAIR);
 /** What a person wears on the upper body; the index is PersonLook.top. */
 export const TOP = { tee: 0, shirt: 1, knit: 2, hoodie: 3, jacket: 4 } as const;
@@ -218,6 +218,8 @@ const HEADWEAR: Record<number, Primitive[]> = {
   [HAIR.buzz]: scalpHair(0.003),
   // Bald on top, short hair around the sides and the back.
   [HAIR.bald]: scalpHair(0.003),
+  // Fully shaved: the same outline as very short hair.
+  [HAIR.shaved]: scalpHair(0.003),
   // Long: a soft volume behind the head that falls onto the upper back.
   [HAIR.long]: [
     ...scalpHair(0.013),

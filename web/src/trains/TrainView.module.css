@@ -311,7 +311,7 @@
 @media (max-width: 719px) {
   /* The card lies over the end of the page. */
   .plan[data-seat="true"] {
-    padding-bottom: 24rem;
+    padding-bottom: 9rem;
   }
 
   .hint {
@@ -398,6 +398,7 @@
 
   .legend li > span[data-state="clear"],
   .legend li > span[data-state="partial"],
+  .legend li > span[data-state="drawn"],
   .legend li > span[data-state="wall"] {
     width: 2rem;
     height: 0.875rem;

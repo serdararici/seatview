@@ -105,7 +105,11 @@ function hairField(base: Field, style: number): Field {
     // Strands: noise stretched along the fall of the hair; locks: larger waves.
     const fall = y * (long ? 9 : 22);
     d += noise3(x * 58, fall, z * 58) * 0.0026 * loose;
-    if (style === HAIR.buzz || style === HAIR.bald) return Math.max(d, -(face(x, y, z) + noise3(x * 90, y * 90, z * 90) * 0.002), HY - 0.085 - y);
+    if (style === HAIR.buzz || style === HAIR.bald) {
+      d = Math.max(d, -(face(x, y, z) + noise3(x * 90, y * 90, z * 90) * 0.002), HY - 0.085 - y);
+      // Balding: hair only around the back and the sides, bare skin above.
+      return style === HAIR.bald ? Math.max(d, y - (HY + 0.03 + noise3(x * 60, 2, z * 60) * 0.006)) : d;
+    }
     const jag = noise3(x * 85, y * 30, z * 85) * 0.006;
     d = Math.max(d, -(face(x, y, z) + jag));
     if (!covers) {

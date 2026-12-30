@@ -53,6 +53,8 @@ export interface SurfaceCode {
   color: string;
   roughness?: string;
   normal?: string;
+  /** Expression 0..1: how much of the stage light reaches this point; default 1. */
+  reached?: string;
   /** Runs before the stage light is added; may change outgoingLight. */
   light?: string;
 }
@@ -117,7 +119,7 @@ export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T,
           float edge = 1.0 - clamp(abs(dot(normal, sv)), 0.0, 1.0);
           // Rim: only at the outline, only on the side of the stage, only when looking toward it.
           float rim = edge * edge * edge * smoothstep(-0.35, 0.55, facing) * smoothstep(-0.25, 0.8, dot(-sv, sl));
-          outgoingLight += uStageColor * reach * (diffuseColor.rgb * max(facing, 0.0) * 0.9 + rim * (0.3 + 1.2 * diffuseColor.rgb));
+          outgoingLight += uStageColor * reach * (${own?.reached ?? "1.0"}) * (diffuseColor.rgb * max(facing, 0.0) * 0.9 + rim * (${kind === "skin" ? "0.06 + 1.0" : "0.3 + 1.2"} * diffuseColor.rgb));
         }
         #include <opaque_fragment>`,
       );

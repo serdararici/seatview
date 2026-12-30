@@ -117,9 +117,15 @@ export default function CarPlan({ car, trainSide, selected, matching, onSelect }
         );
       })}
       {car.seats
-        .filter((s) => s.position === "window")
+        .filter((s) => s.position === "window" && s.window !== "drawn")
         .map((s) => (
           <WindowMark key={seatName(s)} state={s.window} style={place(s.column, 1, s.side === "top" ? 1 : 7, 1)} />
+        ))}
+      {/* The ticket screen draws one window per compartment, between its seats: one mark along the outer wall. */}
+      {car.features
+        .filter((f) => f.type === "compartment" && car.seats.some((s) => s.window === "drawn" && s.side === f.side && s.column >= f.from && s.column <= f.to))
+        .map((f) => (
+          <WindowMark key={`loca-${f.label}`} state="drawn" style={place(f.from, f.to - f.from + 1, f.side === "top" ? 1 : 7, 1)} />
         ))}
     </div>
   );
@@ -130,7 +136,7 @@ export function seatId(s: Pick<TrainSeat, "car" | "row" | "letter">): string {
   return `koltuk-${s.car}-${seatName(s)}`;
 }
 
-/** The wall next to a seat: pane, half pane, solid wall, or dashes when nobody knows. */
+/** The wall next to a seat: pane, half pane, solid wall, an empty frame when only the ticket screen shows it, or dashes when nobody knows. */
 export function WindowMark({ state, style }: { state: TrainSeat["window"]; style?: CSSProperties }) {
   return <span className={styles.window} data-state={state} style={style} aria-hidden="true" />;
 }

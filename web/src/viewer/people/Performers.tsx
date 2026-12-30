@@ -201,7 +201,7 @@ function piecesOf(p: PerformerConfig, look: Player["look"]) {
     { name: f(shoes), layer: "cloth", joint: "feet", color: "#1a1817" },
     { name: f(look.coat ? "coat" : "trunk"), layer: "cloth", joint: "trunk", color: shirt },
     { name: f("neck"), layer: "skin", joint: "neck", color: skin },
-    { name: partName.face(look.male, look.version, true, "plain"), layer: "skin", joint: "head", color: skin },
+    { name: partName.face(look.male, look.version, look.hair, "plain"), layer: "skin", joint: "head", color: skin },
     { name: partName.hair(look.hair, look.version, "plain"), layer: "hair", joint: "head", color: hair },
   ];
   for (const s of ["L", "R"] as const) {

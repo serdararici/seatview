@@ -108,10 +108,10 @@ function parseFeature(raw: unknown, at: string, columns: number): TrainFeature {
 
 function parseSeat(raw: unknown, at: string, car: number, columns: number): TrainSeat {
   const s = object(raw, at);
-  const window = oneOf(s.window, `${at}.window`, ["clear", "partial", "wall", "unknown"]);
-  const windowStatus = oneOf(s.windowStatus, `${at}.windowStatus`, ["verified", "reported", "unknown"]);
-  // A state without a source would be a guess.
-  if ((window === "unknown") !== (windowStatus === "unknown")) throw new Error(`${at}: window "${window}" does not go with windowStatus "${windowStatus}".`);
+  const window = oneOf(s.window, `${at}.window`, ["clear", "partial", "wall", "drawn", "unknown"]);
+  const windowStatus = oneOf(s.windowStatus, `${at}.windowStatus`, ["verified", "reported", "drawing", "unknown"]);
+  // A state without a source would be a guess, and a drawing only shows that there is a window.
+  if ((window === "unknown") !== (windowStatus === "unknown") || (window === "drawn") !== (windowStatus === "drawing")) throw new Error(`${at}: window "${window}" does not go with windowStatus "${windowStatus}".`);
   return {
     car,
     row: int(s.row, `${at}.row`, 1, 99),

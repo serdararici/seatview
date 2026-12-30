@@ -3,6 +3,7 @@
 // for all people, so switching seats never compiles a shader again.
 
 import * as THREE from "three";
+import { crowdPalette } from "@/theme";
 import { type SurfaceCode, withStageGlow } from "../stageGlow";
 
 /** Vertex shades are stored as 0..1 for 0..COLOR_RANGE (see parts.ts). */
@@ -34,6 +35,8 @@ const cloth: SurfaceCode = {
     varying vec4 vShade;
     ${BUMP}
     float clothHeight;
+    float hem;
+    float bandAt(float x, float a, float b) { float s = fwidth(x) + 1e-5; return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x)); }
     // 1 on a line of half width w around x = 0, softened to the pixel size.
     float seamLine(float x, float w) { float s = fwidth(x) + 1e-5; return 1.0 - smoothstep(w, w + s, abs(x)); }
     // A repeating band pattern that turns into its mean where it gets smaller than a pixel.
@@ -73,6 +76,36 @@ const cloth: SurfaceCode = {
     }
     if (kind > 2.5 && kind < 3.5) tint = mix(tint, tint * 1.35 + 0.02, smoothstep(0.55, 0.85, grain) * 0.4);
     if (kind > 3.5 && kind < 4.5 && seed < 0.3) tint = mix(vec3(0.055, 0.095, 0.17), vec3(0.16, 0.23, 0.33), mottle * 0.6 + grain * 0.4); // denim
+    if (kind > 7.5) {
+      // Headscarf (8 on the head, 9 on the shoulders): plain or a simple print, and a stitched edge.
+      hem = vShade.b * ${COLOR_RANGE} * 0.03;
+      vec3 dir = normalize(vLocal - vec3(0.0, 0.76, 0.0));
+      vec2 flat2 = kind < 8.5 ? dir.xy * sqrt(2.0 / (1.15 - dir.z)) * 0.105 : vec2(vLocal.x, vLocal.y + depth * 0.85 * smoothstep(0.42, 0.55, vLocal.y));
+      float dark = step(dot(tint, vec3(0.33)), 0.12);
+      vec3 ink = mix(tint * 0.45, tint * 1.5 + 0.12, dark);
+      if (seed < 0.2) {
+        // Small dots, every other row shifted.
+        vec2 g = flat2 / 0.019;
+        g.x += 0.5 * mod(floor(g.y), 2.0);
+        float px = fwidth(g.y) + 1e-4;
+        tint = mix(tint, ink, mix(1.0 - smoothstep(0.16 - px, 0.16 + px, length(fract(g) - 0.5)), 0.09, clamp(px * 2.0 - 0.4, 0.0, 1.0)));
+      } else if (seed < 0.36) {
+        // Loose little leaves.
+        vec2 g = flat2 / 0.03;
+        vec2 c = floor(g);
+        float turn = sHash(vec3(c, 3.0)) * 6.28;
+        vec2 f = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * (fract(g) - 0.5);
+        float px = fwidth(g.y) + 1e-4;
+        float leaf = abs(f.y) - 0.1 * (1.0 - f.x * f.x * 14.0);
+        tint = mix(tint, ink, (1.0 - smoothstep(-px, px, leaf)) * step(abs(f.x), 0.27) * 0.75);
+      } else if (seed < 0.48 && kind > 8.5) {
+        // A border along the edge.
+        tint = mix(tint, ink, bandAt(hem, 0.012, 0.018) + 0.7 * bandAt(hem, 0.021, 0.0225));
+      }
+      tint *= 1.0 - 0.3 * bandAt(hem, 0.0045, 0.0058) - 0.18 * (1.0 - smoothstep(0.0, 0.002, hem));
+      // Thin cloth: soft shallow creases instead of the mottled bulges.
+      clothHeight = (sNoise(vec3(q.x * 26.0 + q.y * 14.0, q.y * 9.0, q.z * 20.0)) - 0.5) * 0.0011 + (grain - 0.5) * 0.00004;
+    }
     if (upper > 0.5) {
       // Seams: where the sleeves are set in, the yoke of a shirt, the middle of a jacket's back.
       float set = abs(vLocal.x) - (0.158 + (0.52 - vLocal.y) * 0.05);
@@ -81,25 +114,40 @@ const cloth: SurfaceCode = {
       if (kind > 3.5) line = max(line, seamLine(vLocal.x, 0.0011) * step(vLocal.z, -0.05) * step(vLocal.y, 0.575));
       tint *= 1.0 - 0.35 * line;
     }
-    diffuseColor.rgb = tint * vShade.rgb * ${COLOR_RANGE} * (0.86 + 0.2 * mottle + 0.12 * grain);
+    vec3 fall = kind > 7.5 ? vShade.rrr : vShade.rgb;
+    diffuseColor.rgb = tint * fall * ${COLOR_RANGE} * (0.86 + 0.2 * mottle + 0.12 * grain);
     diffuseColor.a = 1.0;`,
+  // Edges of hoods and scarves in the middle of the back lie in the shadow of the body.
+  reached: "smoothstep(-0.16, -0.105, vLocal.z)",
   normal: "normal = bumped(normal, -vViewPosition, clothHeight);",
 };
 
 const skin: SurfaceCode = {
   name: "people-skin",
   ...SHADE_VERTEX,
-  head: "varying vec4 vShade;",
+  uniforms: { uHair: { value: crowdPalette.hair.map((c) => new THREE.Color(c)) } },
+  head: `varying vec4 vShade;\nuniform vec3 uHair[${crowdPalette.hair.length}];\nfloat stubble;`,
   color: /* glsl */ `
     float tone = sNoise(vLocal * 70.0);
     diffuseColor.rgb *= vShade.rgb * ${COLOR_RANGE} * mix(vec3(0.97, 0.93, 0.92), vec3(1.03, 1.02, 1.01), tone);
+    // Shaved and thinning hair, painted: fine short streaks where the pixels are small enough for them.
+    float cover = vShade.a;
+    stubble = 0.0;
+    if (cover > 0.004) {
+      float near = smoothstep(0.0011, 0.0003, length(fwidth(vLocal)));
+      float streak = mix(0.5, sNoise(vec3(vLocal.x * 1100.0, vLocal.y * 420.0, vLocal.z * 1100.0)), near);
+      stubble = clamp(cover + (streak - 0.5) * 2.2 * cover * (1.0 - cover), 0.0, 1.0);
+      vec3 hairTone = uHair[int(vColor.a * ${crowdPalette.hair.length}.0)];
+      diffuseColor.rgb = mix(diffuseColor.rgb, hairTone * (0.42 + 0.62 * streak), stubble * 0.94);
+    }
     diffuseColor.a = 1.0;`,
+  roughness: "roughnessFactor = mix(roughnessFactor, 0.92, stubble);",
   // Light that enters the skin comes out redder at the edge of the shadow.
   light: /* glsl */ `{
       #if NUM_DIR_LIGHTS > 0
         float wrapped = dot(normal, directionalLights[0].direction);
         float soft = smoothstep(-0.45, 0.1, wrapped) * (1.0 - smoothstep(0.0, 0.5, wrapped));
-        outgoingLight += diffuseColor.rgb * directionalLights[0].color * vec3(0.03, 0.011, 0.007) * soft;
+        outgoingLight += diffuseColor.rgb * directionalLights[0].color * vec3(0.03, 0.011, 0.007) * soft * (1.0 - stubble);
       #endif
     }`,
 };
@@ -127,6 +175,8 @@ const hair: SurfaceCode = {
     } else {
       strandLight = sNoise(vec3(vLocal.x * 300.0, vLocal.y * 40.0, vLocal.z * 300.0));
       // Short stubble at the hairline.
+      // The parting: a thin line where the skin shows.
+      if (abs(vStrand.y) < 0.012 * (-1.0 - vStrand.x)) discard;
       diffuseColor.a = vTone.y >= 0.99 ? 1.0 : clamp(vTone.y * 1.9 - 0.9 * sNoise(vLocal * 900.0) + 0.05, 0.0, 1.0);
     }
     diffuseColor.rgb *= vTone.x * (0.5 + 0.95 * strandLight);`,
@@ -212,7 +262,7 @@ function make(extra: Record<string, THREE.IUniform>): Materials {
   hairMaterial.alphaToCoverage = true;
   return {
     cloth: withStageGlow(new THREE.MeshStandardMaterial({ roughness: 0.93, metalness: 0 }), "cloth", true, own(cloth)),
-    skin: withStageGlow(new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0, envMapIntensity: 0.7 }), "skin", true, own(skin)),
+    skin: withStageGlow(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, envMapIntensity: 0.45 }), "skin", true, own(skin)),
     hair: withStageGlow(hairMaterial, "hair", true, own(hair)),
   };
 }

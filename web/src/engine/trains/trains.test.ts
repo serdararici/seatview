@@ -34,7 +34,9 @@ describe("train data", () => {
     for (const car of eight.cars) {
       for (const s of car.seats) {
         const listed = reported[car.number].includes(s.row);
-        expect([car.number, seatName(s), s.window, s.windowStatus]).toEqual([car.number, seatName(s), ...(listed ? ["clear", "reported"] : ["unknown", "unknown"])]);
+        // The ticket screen draws a window in every compartment of car 2.
+        const other = s.class === "loca" ? ["drawn", "drawing"] : ["unknown", "unknown"];
+        expect([car.number, seatName(s), s.window, s.windowStatus]).toEqual([car.number, seatName(s), ...(listed ? ["clear", "reported"] : other)]);
       }
     }
     const atWindow = eight.cars.flatMap((c) => c.seats).filter((s) => s.position === "window");
@@ -59,6 +61,8 @@ describe("parseTrain", () => {
   });
   it("rejects a window state without a source", () => {
     expect(() => parseTrain(patch(0, { window: "wall", windowStatus: "unknown" }))).toThrow(/does not go with/);
+    expect(() => parseTrain(patch(0, { window: "clear", windowStatus: "drawing" }))).toThrow(/does not go with/);
+    expect(() => parseTrain(patch(0, { window: "drawn", windowStatus: "reported" }))).toThrow(/does not go with/);
     expect(() => parseTrain({ ...eight, windowSource: null })).toThrow(/windowSource/);
   });
   it("rejects doubled seats and seats on a table", () => {
@@ -116,6 +120,8 @@ describe("seat facts", () => {
     expect([n(5, ["forward"], "right"), n(5, ["forward"], "left"), n(5, ["forward"])]).toEqual([32, 52, 84]);
     expect(n(5, ["window", "table"])).toBe(4);
     expect(n(1, ["single"])).toBe(15);
+    // A window that is only drawn does not count as a clear one.
+    expect(eight.cars[1].seats.filter((s) => s.class === "loca" && matches(eight.cars[1], s, new Set(["window"]), null))).toEqual([]);
   });
   it("reads typed seat names", () => {
     expect(["13A", " 13 a ", "13-a", "05b"].map(parseSeatName)).toEqual(["13a", "13a", "13a", "5b"]);

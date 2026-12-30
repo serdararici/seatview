@@ -22,7 +22,7 @@ import type { EffectComposer } from "postprocessing";
 import type * as THREE from "three";
 import type { AudienceMode } from "@/engine/audience";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
-import { audienceFor } from "@/engine/audience";
+import { audienceFor, withHairInFrontOf } from "@/engine/audience";
 import { buildPickScene } from "@/engine/pick";
 import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
@@ -296,7 +296,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
 
   // Seated people: drawn by Audience and used for picking, so a click on a
   // head picks that person's seat.
-  const people = useMemo(() => audienceFor(seats, seat ? selected : null, crowd), [seats, seat, selected, crowd]);
+  const people = useMemo(() => withHairInFrontOf(audienceFor(seats, seat ? selected : null, crowd), seats, Object.keys(images.seats)), [images, seats, seat, selected, crowd]);
 
   // Hovered seat (mouse only). The label is written straight to the DOM; React
   // only re-renders when the seat under the pointer changes.

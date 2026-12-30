@@ -4,11 +4,63 @@
   left: 0;
   right: 0;
   bottom: 0;
-  max-height: 55svh;
-  overflow-y: auto;
-  padding: var(--space-md) var(--page-side) calc(var(--space-md) + env(safe-area-inset-bottom));
-  border-top: 3px solid var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  max-height: 60svh;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 3px solid var(--color-paint);
   background: var(--color-limestone);
+}
+
+/* Phones: the whole strip is the button. */
+.stripHead {
+  flex: none;
+  font: inherit;
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px var(--space-sm);
+  width: 100%;
+  padding: var(--space-sm) var(--page-side) var(--space-md);
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  touch-action: none; /* vertical swipes open and close the card */
+}
+
+.stripSeat {
+  font: 800 1.25rem/1.25 var(--font-display);
+}
+
+/* On one line when both fit, else the direction goes below. */
+.stripFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-lg);
+  font: 600 0.9375rem/1.4 var(--font-body);
+}
+
+.chevron {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 0 var(--page-side) var(--space-md);
+}
+
+.body > .facts {
+  margin-top: 0;
 }
 
 .title {
@@ -93,7 +145,9 @@
 @media (min-width: 720px) {
   .card {
     position: static;
+    display: block;
     max-height: none;
+    border-top-color: var(--color-ink);
     padding: var(--space-lg) 0 0;
   }
 

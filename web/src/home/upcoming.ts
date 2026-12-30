@@ -7,6 +7,7 @@ export const UPCOMING = [
   { kind: "cinema", label: "Sinema" },
   { kind: "stadium", label: "Stadyum" },
   { kind: "bus", label: "Otobüs" },
+  { kind: "plane", label: "Uçak" },
 ] as const;
 
 export type UpcomingKind = (typeof UPCOMING)[number]["kind"];

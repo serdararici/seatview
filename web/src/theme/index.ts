@@ -106,7 +106,7 @@ export const crowdPalette = {
   hair: ["#16110d", "#2b1d14", "#4a3222", "#6e5136", "#8f8a84"],
   skin: ["#f0c9a8", "#d9a77f", "#b07c56", "#7d5238"],
   trousers: ["#181c25", "#211f1e", "#2b3340", "#3b3630"],
-  scarves: ["#8d857a", "#3a3f4b", "#6a5a55", "#b0a89a", "#2a2b2e", "#5d6660"],
+  scarves: ["#8d857a", "#2f3d5a", "#9a6f68", "#c2b8a6", "#2a2b2e", "#66745f", "#6d2f38", "#7f93a3", "#a88a5a"],
   caps: ["#33363c", "#33415a", "#5b2f2f", "#77705f"],
   underCap: "#4a3a2e", // hair seen below a cap
   /** Shirts of the stand-in performers on stage. */

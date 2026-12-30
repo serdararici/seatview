@@ -80,8 +80,10 @@ export function personAt(seat: Seat, seatIndex: number): Person {
 /** Cumulative shares of the head styles (estimates from the night photos). */
 const MALE_STYLES: [number, number][] = [
   [0.62, HAIR.short],
-  [0.74, HAIR.buzz],
-  [0.82, HAIR.bald],
+  // These three have the same outline. Thinning and shaved: 16 % of the men, about 8 % of everyone.
+  [0.66, HAIR.buzz],
+  [0.74, HAIR.bald],
+  [0.82, HAIR.shaved],
   [0.88, HAIR.curly],
   [1, HAIR.cap],
 ];
@@ -179,6 +181,30 @@ export function seatInFront(seats: Seat[], index: number): number | null {
   }
   return best;
 }
+
+/**
+ * Gives thinning and shaved people right in front of the given seats (link
+ * form "c:5:14") very short hair instead: those seats are the pictures of the
+ * homepage. The outline of the body stays the same, so sight lines and
+ * picking do not change.
+ */
+export function withHairInFrontOf(people: Person[], seats: Seat[], links: readonly string[]): Person[] {
+  const viewers = seats.filter((s) => links.includes(`${s.blockId}:${s.row}:${s.number}`));
+  if (viewers.length === 0) return people;
+  return people.map((p) => {
+    if (p.hairStyle !== HAIR.bald && p.hairStyle !== HAIR.shaved) return p;
+    const [x, , z] = seats[p.seatIndex].position;
+    const near = viewers.some((v) => {
+      const r = Math.hypot(v.position[0], v.position[2]);
+      const ahead = r - Math.hypot(x, z);
+      const aside = Math.abs(Math.atan2(x, z) - Math.atan2(v.position[0], v.position[2])) * r;
+      return ahead > 0.3 && ahead < IN_FRONT.rows && aside < IN_FRONT.aside;
+    });
+    return near ? { ...p, hairStyle: HAIR.buzz } : p;
+  });
+}
+/** One row ahead, and the seats next to the one straight ahead, m. */
+const IN_FRONT = { rows: 1.4, aside: 0.85 };
 
 /** The tall person in front: upright and looking ahead, the worst case for the view behind. */
 export function tallPerson(p: Person): Person {

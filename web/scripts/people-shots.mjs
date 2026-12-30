@@ -33,6 +33,7 @@ for (const [s, light] of [["l:17:10", "day"], ["c:5:14", "evening"], ["p:20:8", 
 // The band from about 12 m, through a longer lens (crop of a 2x picture).
 views["band"] = [{ width: 1440, height: 900, deviceScaleFactor: 2 }, "quality=high&light=evening&seat=c:5:14"];
 views["phone"] = [phone, "light=evening&seat=l:17:10"];
+for (const s of ["c:5:14", "p:20:8"]) views[`phone-${s.replaceAll(":", "-")}`] = [phone, `light=evening&seat=${s}`];
 
 const browser = await puppeteer.launch({
   executablePath: BROWSER,

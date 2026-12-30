@@ -9,10 +9,14 @@ export type DrawingSide = "left" | "right";
 export type LongSide = "top" | "bottom";
 export type SeatClass = "business" | "loca" | "economy";
 export type CarKind = "business" | "mixed" | "economy" | "cafe";
-/** What is next to the seat row. "unknown" is never shown as a wall. */
-export type WindowState = "clear" | "partial" | "wall" | "unknown";
-/** verified = checked on a train, reported = told by passengers. */
-export type WindowStatus = "verified" | "reported" | "unknown";
+/**
+ * What is next to the seat row. "unknown" is never shown as a wall. "drawn" =
+ * the ticket screen draws a window there, which says nothing about how much of
+ * it is next to the seat.
+ */
+export type WindowState = "clear" | "partial" | "wall" | "drawn" | "unknown";
+/** verified = checked on a train, reported = told by passengers, drawing = read from the drawing of the ticket screen. */
+export type WindowStatus = "verified" | "reported" | "drawing" | "unknown";
 export type FeatureType = "table" | "wc" | "accessible-wc" | "luggage" | "door" | "cafe" | "wheelchair" | "compartment";
 
 export interface TrainSeat {

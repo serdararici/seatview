@@ -26,7 +26,7 @@ const FILTERS: [SeatFilter, string][] = [
   ["single", "Tekli koltuk"],
 ];
 /** Order of the window states in the legend. */
-const STATES: WindowState[] = ["clear", "partial", "wall", "unknown"];
+const STATES: WindowState[] = ["clear", "partial", "wall", "drawn", "unknown"];
 
 function writeLink(link: TrainLink, push: boolean) {
   const query = trainQuery(link);
@@ -75,6 +75,7 @@ function PlanStage({ train, counts, link }: { train: Train; counts: number[]; li
   const trainSide: DrawingSide | null = link.direction === "left" || link.direction === "right" ? link.direction : null;
   const seats = train.cars.flatMap((c) => c.seats);
   const hasWindows = seats.some((s) => s.window !== "unknown");
+  const drawnCars = train.cars.filter((c) => c.seats.some((s) => s.window === "drawn")).map((c) => c.number);
 
   // Filters without an answer behind them are not offered, and do not count.
   const offered = FILTERS.filter(([f]) => (f === "window" ? hasWindows : f === "forward" ? trainSide !== null : true));
@@ -245,6 +246,7 @@ function PlanStage({ train, counts, link }: { train: Train; counts: number[]; li
             “bilmiyoruz” yazıyoruz, duvar demiyoruz.
           </p>
         )}
+        {drawnCars.length > 0 && <p>{drawnCars.join(" ve ")}. vagondaki localarda pencereyi bilet ekranının çiziminden aldık. Koltuğun yanına ne kadar cam düştüğünü bilmiyoruz.</p>}
         {trainSide && <p>Yönü bilet ekranındaki yazıya göre hesaplıyoruz. Trende kontrol etmedik.</p>}
       </div>
     </div>

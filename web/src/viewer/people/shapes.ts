@@ -5,14 +5,17 @@
 // Local frame of the body model, meters. The strands of the hair are in hair.ts.
 
 import { armOf, bodyPrimitives, type BodyShape, HAIR, HEAD_UP as HY, plainShape, POSE, type Primitive, SHOULDER as SH, TOP } from "@/engine/people/body";
+import { scalpCover } from "./hair";
 import { blend, boundsOf, type Box, ellipsoid, type Field, len, meshField, noise3, primitiveField, type Surface } from "./field";
 
 /** Surface kinds of the cloth material (see materials.ts). */
-export const KIND = { tee: 0, shirt: 1, knit: 2, hoodie: 3, jacket: 4, trousers: 5, scarf: 6, plain: 7 } as const;
+export const KIND = { tee: 0, shirt: 1, knit: 2, hoodie: 3, jacket: 4, trousers: 5, scarf: 6, plain: 7, veil: 8, drape: 9 } as const;
 
 export interface Mesh extends Surface {
   /** Per vertex, multiplied with the color of the person (shade in folds, lips, brows). */
   color: Float32Array;
+  /** Per vertex, 0..1: painted hair on the skin (heads without strands). */
+  hair?: Float32Array;
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -25,6 +28,8 @@ const join = (a: number, b: number, k: number) => {
   const h = Math.max(0, k - Math.abs(a - b)) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 };
+/** Smooth intersection: a rounded edge instead of a sharp one. */
+const cut = (a: number, b: number, k: number) => -join(-a, -b, k);
 const carve = (a: number, b: number, k: number) => -join(-a, b, k);
 /** A crease: 1 along thin winding lines, 0 between them. */
 const crease = (x: number, y: number, z: number) => {
@@ -128,15 +133,18 @@ function garment(shape: BodyShape, cell: number): Mesh {
     const inside = smooth(0.035, 0, Math.abs(Math.abs(x) - 0.165)) * smooth(SH - 0.12, SH - 0.22, y);
     return (1 - 0.5 * fold) * (1 - 0.35 * inside) * (0.55 + 0.45 * smooth(0.08, 0.3, y));
   });
-  return merge(body, collar(top, seed, cell < 0.015 ? 0.0046 : 0.0062));
+  return merge(body, collar(top, shape.build, seed, cell < 0.015 ? 0.0046 : 0.0062));
 }
 
 /** What sits around the neck: rib, shirt collar, hood or standing collar. */
-function collar(top: number, seed: number, cell: number): Mesh {
+function collar(top: number, build: number, seed: number, cell: number): Mesh {
   const neckAxis = (y: number) => -0.038 + (y - SH) * 0.16;
   const ring = (x: number, y: number, z: number, r: number, up: number, drop: number, thick: number) =>
     len(Math.sqrt(x * x + (z - neckAxis(y)) ** 2) - r, y - (SH + up) + smooth(-0.02, 0.05, z) * drop, 0) - thick;
-  const sag = (x: number, y: number, z: number) => noise3(x * 16 + seed, y * 18, z * 14) * 0.005 + crease(x * 13, y * 15 + Math.abs(x) * 14, z * 9) * 0.008;
+  const back = blend(bodyPrimitives({ ...plainShape(HAIR.short), build }).filter((p) => p.part === "clothes").map(primitiveField), 0.046);
+  // Shallow swags hanging between the shoulders, and the seam down the middle of the hood.
+  const swag = (x: number, y: number) => pleat((SH + 0.03 - y + x * x * 4.2) * 21 + noise3(x * 7, y * 6, seed) * 0.35) * smooth(0.1, 0.05, Math.abs(x));
+  const seam = (x: number) => Math.exp(-((x / 0.0035) ** 2));
   const fields: Field[] = [
     (x, y, z) => ring(x, y, z, 0.0625, 0.034, 0.03, 0.0065),
     (x, y, z) => {
@@ -147,17 +155,21 @@ function collar(top: number, seed: number, cell: number): Mesh {
     },
     (x, y, z) => ring(x, y, z, 0.061, 0.043, 0.016, 0.0095),
     (x, y, z) => {
-      // The hood hangs open behind the neck: a full sack with a hollow and a soft rim, sagging to a point.
-      const s = sag(x, y, z);
-      const sack = ellipsoid(0, SH + 0.002, -0.105, 0.112 - Math.max(0, SH - y) * 0.45, 0.066, 0.054)(x, y, z) + s;
-      const hollow = ellipsoid(0, SH + 0.052, -0.082, 0.082, 0.034, 0.042)(x, y, z);
-      const rim = len(Math.sqrt((x * 0.86) ** 2 + (z + 0.036) ** 2) - 0.0605, (y - (SH + 0.036) + smooth(-0.02, 0.06, z) * 0.022) * 0.8, 0) - 0.0125;
-      return join(carve(sack, hollow, 0.012), rim + s * 0.5, 0.012);
+      // The empty hood lies flat on the back: two layers of cloth in the shape of a rounded triangle,
+      // open at the top, where its edge runs around the neck.
+      const low = SH - 0.092 + Math.abs(x) ** 1.7 * 3.4;
+      const flat = cut(cut(back(x, y, z) - 0.0072, (low - y) * 0.75, 0.007), z + 0.055, 0.02);
+      const lie = ellipsoid(0, SH + 0.012, -0.1, 0.098, 0.044, 0.042)(x, y, z);
+      const hollow = ellipsoid(0, SH + 0.066, -0.078, 0.078, 0.034, 0.038)(x, y, z);
+      const rim = len(Math.sqrt((x * 0.9) ** 2 + (z + 0.034) ** 2) - 0.0615, (y - (SH + 0.04) + smooth(-0.03, 0.06, z) * 0.026) * 0.7, 0) - 0.006;
+      let d = join(carve(join(flat, lie, 0.02), hollow, 0.012), rim, 0.012);
+      if (d < 0.012 && d > -0.012 && z < -0.05) d += 0.0002 - swag(x, y) * 0.0035 + seam(x) * 0.0012;
+      return d;
     },
     (x, y, z) => Math.max(neckBand(x, y, z, 0.0635, 0.0065, SH + 0.01, SH + 0.076, 0.22) + noise3(x * 18, y * 9, z * 18) * 0.002, z > 0 ? 0.022 - Math.abs(x) : -1),
   ];
-  const box: Box = { min: [-0.135, SH - 0.085, -0.18], max: [0.135, SH + 0.09, 0.075] };
-  return paint(fields[top], box, cell, (x, y, z) => (top === TOP.hoodie ? 1 - 0.5 * crease(x * 13, y * 15 + Math.abs(x) * 14, z * 9) : 0.94));
+  const box: Box = { min: [-0.135, SH - 0.115, -0.215], max: [0.135, SH + 0.09, 0.075] };
+  return paint(fields[top], box, cell, (x, y, z) => (top === TOP.hoodie ? (z < -0.05 ? 0.84 + 0.12 * swag(x, y) - 0.12 * seam(x) : 0.92) : 0.94));
 }
 
 function merge(a: Mesh, b: Mesh): Mesh {
@@ -188,17 +200,17 @@ function legs(shape: BodyShape, cell: number): Mesh {
 /** Scarf around the neck: two loose turns and an end hanging down the back. */
 function neckScarf(cell: number): Mesh {
   const prims = bodyPrimitives({ ...plainShape(HAIR.short), wrap: true }).filter((p) => p.part === "wrap");
+  // Narrow, mostly flat folds that run along the scarf and drift up and down a little.
+  const fold = (a: number, y: number) => pleat((y - SH) * 44 + Math.sin(a + 0.6) * 1.5 + noise3(Math.sin(a) * 1.8, Math.cos(a) * 1.8, 4) * 0.7);
   const f: Field = (x, y, z) => {
     const a = Math.atan2(x, z + 0.038);
     const rad = Math.sqrt((x * 0.92) ** 2 + (z + 0.038) ** 2);
-    const wave = noise3(Math.sin(a) * 2.2, 3 + Math.cos(a) * 2.2, y * 16) * 0.004 + crease(Math.sin(a) * 1.5, y * 46 + Math.cos(a) * 1.6, 2) * 0.0065;
-    const turn = (up: number, r: number, thick: number) => len(rad - r, (y - (SH + up) - Math.sin(a + up * 60) * 0.007) * 0.74, 0) - thick;
-    return join(turn(0.034, 0.069, 0.0205), turn(0.066, 0.0645, 0.019), 0.012) + wave;
+    const uneven = noise3(Math.sin(a) * 1.6, 3 + Math.cos(a) * 1.6, y * 9) * 0.0025;
+    // Two turns of thin cloth, taller than thick; the outer one crosses over the other.
+    const turn = (up: number, r: number, tilt: number) => len(rad - r, (y - (SH + up) - Math.sin(a + up * 60) * tilt) * 0.52, 0) - 0.0165;
+    return join(turn(0.036, 0.07, 0.009), turn(0.068, 0.0655, 0.005), 0.006) + uneven + 0.0015 - fold(a, y) * 0.0038;
   };
-  return paint(f, boundsOf(prims, cell * 2 + 0.014), cell, (x, y, z) => {
-    const a = Math.atan2(x, z + 0.038);
-    return 1 - 0.55 * crease(Math.sin(a) * 1.5, y * 46 + Math.cos(a) * 1.6, 2);
-  });
+  return paint(f, boundsOf(prims, cell * 2 + 0.014), cell, (x, y, z) => 0.8 + 0.2 * fold(Math.atan2(x, z + 0.038), y));
 }
 
 // --- Skin ---------------------------------------------------------------------
@@ -293,8 +305,12 @@ function ear(x: number, y: number, z: number): number {
   return carve(d, bowl, 0.004);
 }
 
-/** Head without hair: skull, brow, cheeks, nose, lips, chin and ears. `v` varies the proportions. */
-function face(male: boolean, v: number, ears: boolean, cell: number): Mesh {
+/** Head without hair: skull, brow, cheeks, nose, lips, chin and ears. `v` varies the proportions and the painted hair of bald heads. */
+function face(male: boolean, v: number, hairStyle: number, cell: number): Mesh {
+  const ears = hairStyle !== HAIR.scarf;
+  const bare = hairStyle === HAIR.bald || hairStyle === HAIR.shaved;
+  // Without a volume of hair the scalp itself fills the outline of the body model.
+  const scalp = bare ? blend(bodyPrimitives(plainShape(hairStyle)).filter((p) => p.part === "hair").map(primitiveField), 0.03) : null;
   const wide = [0, 0.0025, -0.002][v % 3];
   const jaw = male ? 0.003 : -0.002;
   const y0 = HY;
@@ -314,6 +330,7 @@ function face(male: boolean, v: number, ears: boolean, cell: number): Mesh {
   const mouth = ellipsoid(0, y0 - 0.0635, 0.1, 0.021, 0.0011, 0.012);
   const f: Field = (x, y, z) => {
     let d = skull(x, y, z);
+    if (scalp) d = join(d, scalp(x, y, z) + 0.0015, 0.008);
     if (z > -0.03 && y < y0 + 0.05) {
       const ax = Math.abs(x);
       for (const [g, k] of solids) d = join(d, g(x, y, z), k);
@@ -326,8 +343,8 @@ function face(male: boolean, v: number, ears: boolean, cell: number): Mesh {
     if (ears && Math.abs(x) > 0.066) d = join(d, ear(Math.abs(x), y, z), 0.005);
     return d;
   };
-  const box: Box = { min: [-0.112, y0 - 0.125, -0.108], max: [0.112, y0 + 0.112, 0.13] };
-  return paint(f, box, cell, (x, y, z) => {
+  const box: Box = { min: [-0.112, y0 - 0.125, bare ? -0.124 : -0.108], max: [0.112, y0 + 0.112, 0.13] };
+  const mesh = paint(f, box, cell, (x, y, z) => {
     const ax = Math.abs(x);
     if (z > 0.05) {
       const eye = ball(ax, y, z);
@@ -344,31 +361,97 @@ function face(male: boolean, v: number, ears: boolean, cell: number): Mesh {
     const blush = z > 0.03 ? smooth(0.03, 0, len(ax - 0.045, y - (y0 - 0.03), 0)) : 0;
     return [1, 1 - blush * 0.08, 1 - blush * 0.08];
   });
+  if (!bare) return mesh;
+  const p = mesh.position;
+  const hair = new Float32Array(p.length / 3);
+  // None on the ears.
+  for (let i = 0; i < hair.length; i++) hair[i] = Math.abs(p[i * 3]) > 0.0875 && p[i * 3 + 2] > -0.04 ? 0 : scalpCover(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], hairStyle, v);
+  return { ...mesh, hair };
 }
 
 // --- Headwear -------------------------------------------------------------------
 
-/** Headscarf: open at the face, folds running from the forehead around the head and gathered at the nape. */
+/**
+ * Flat pleats of thin cloth: 0 on the lying side, rising slowly to 1 and
+ * falling off at the fold. `p` counts the pleats across.
+ */
+const pleat = (p: number) => {
+  const f = p - Math.floor(p);
+  return f < 0.78 ? smooth(0, 0.78, f) : smooth(1, 0.78, f);
+};
+
+/** How the scarf is worn: ends tucked in, pointed shawl on the back, or smooth over the shoulders. Hem heights below the shoulders at the spine, m, and its rise to the sides. */
+const WORN = [
+  { hem: 0.035, rise: 0.12 },
+  { hem: 0.165, rise: 0.85 },
+  { hem: 0.105, rise: 0.22 },
+];
+
+/** Headscarf on the head and the neck: thin cloth that follows the head, with a few flat folds running to the nape. */
 function headscarf(v: number, cell: number): Mesh {
   const prims = bodyPrimitives(plainShape(HAIR.scarf)).filter((p) => p.part === "cover");
-  const base = blend(prims.map(primitiveField), 0.045);
+  const head = primitiveField(prims[0]);
+  // The gathered hair under the cloth, low at the back of the head.
+  const knot = ellipsoid(0, HY - 0.028, -0.063, 0.054, 0.04, 0.036);
+  const neck = primitiveField({ kind: "capsule", a: [0, HY - 0.05, -0.03], b: [0, SH - 0.01, -0.046], r: 0.0765, scale: [1.1, 1, 1.05], part: "cover" });
   const open = ellipsoid(0, HY - 0.028, 0.1, 0.064, 0.086, 0.075);
+  const side = v % 2 ? 1 : -1;
   const fold = (x: number, y: number, z: number) => {
-    const s = v * 5.7;
-    // Over the head: arcs falling from the crown toward the nape. Below: a drape onto the shoulders and the back.
-    const over = crease((y - HY) * 13 + z * 16 + s, Math.abs(x) * 7 + noise3(x * 9, y * 9, z * 9 + s) * 0.8, 1.5 + s) * smooth(HY - 0.1, HY - 0.02, y) * smooth(HY + 0.1, HY + 0.05, y);
-    const drape = crease(x * 19 + s + (y - SH) * x * 60, y * 5, z * 9) * smooth(HY - 0.04, HY - 0.12, y);
-    const around = crease(x * 5 + s, y * 30 + Math.abs(x) * 16, z * 10) * smooth(0.05, 0.01, Math.abs(y - (HY - 0.105)));
-    return Math.min(1, over * 0.45 + drape * 0.7 + around * 0.5);
+    // From above the ears down to the nape, closer together toward the nape; the cloth crosses over to one side.
+    const wave = noise3(x * 7 + v * 5, y * 6, z * 7) * 0.5;
+    const around = pleat((y - HY) * 19 - x * side * 11 - Math.abs(x) * 5 + wave + v * 0.37) * smooth(HY + 0.055, HY - 0.05, y) * smooth(0.07, 0.0, z);
+    // Around the neck the cloth lies in two or three wraps, slightly slanted.
+    const wraps = pleat((y - SH) * 27 + x * side * 6 + wave) * smooth(HY - 0.07, HY - 0.1, y);
+    return Math.min(1, around * 0.8 + wraps * 0.7);
   };
   const f: Field = (x, y, z) => {
-    let d = base(x, y, z);
-    if (d < 0.015 && d > -0.015) d += fold(x, y, z) * 0.0125 - 0.002 + noise3(x * 20, y * 16, z * 20 + v) * 0.002;
-    // Hem on the shoulders: uneven, longer at the back.
-    d = Math.max(d, SH - 0.045 + noise3(x * 14, v, z * 14) * 0.012 - y - smooth(0, -0.12, z) * 0.02);
-    return carve(d, open(x, y, z), 0.006);
+    let d = join(join(head(x, y, z), knot(x, y, z), 0.03), neck(x, y, z), 0.032);
+    if (d < 0.015 && d > -0.015) d += 0.002 - fold(x, y, z) * 0.0032 + noise3(x * 13, y * 11, z * 13 + v) * 0.0012;
+    d = Math.max(d, SH - 0.005 - y);
+    return carve(d, open(x, y, z), 0.004);
   };
-  return paint(f, boundsOf(prims, cell * 2 + 0.012), cell, (x, y, z) => 1 - 0.48 * fold(x, y, z));
+  const mesh = paint(f, boundsOf(prims, cell * 2 + 0.012), cell, (x, y, z) => 0.86 + 0.14 * fold(x, y, z));
+  return withHem(mesh, () => 1);
+}
+
+/** The scarf on the shoulders and the back: a thin layer over the clothes that ends in a visible edge. */
+function drape(top: number, build: number, v: number, cell: number): Mesh {
+  const shape = { ...plainShape(HAIR.short), top, build };
+  const worn = WORN[v % 3];
+  const clothes = blend(bodyPrimitives(shape).filter((p) => p.part === "clothes").map(primitiveField), 0.045);
+  // The cloth bridges the corner between neck and shoulders.
+  const slope = primitiveField({ kind: "capsule", a: [0, SH + 0.1, -0.04], b: [0, SH + 0.01, -0.05], r: 0.0765, scale: [1.1, 1, 1.04], part: "cover" });
+  const side = v % 2 ? 1 : -1;
+  const hemAt = (x: number, z: number) => {
+    const ax = Math.sqrt(x * x + 0.0004) - 0.02;
+    const back = SH - worn.hem + ax * worn.rise + 9 * Math.max(0, ax - 0.06) ** 2 + noise3(x * 11 + v * 3, v, 1) * 0.006;
+    return back + smooth(-0.08, 0.02, z) * Math.max(0, worn.hem - 0.05);
+  };
+  const fold = (x: number, y: number, z: number) => {
+    const wave = noise3(x * 6 + v * 4, y * 5, z * 6) * 0.55;
+    // Falling from the neck, fanning out toward the edge.
+    const fan = pleat((x / (0.06 + Math.max(0, SH + 0.09 - y) * 0.55)) * 1.9 * side + wave) * smooth(SH + 0.075, SH + 0.01, y);
+    const wrap = pleat((y - SH) * 24 + x * side * 7 + wave) * smooth(SH + 0.045, SH + 0.075, y) * 0.8;
+    return Math.max(fan * 0.8, wrap);
+  };
+  const f: Field = (x, y, z) => {
+    let d = join(clothes(x, y, z) - 0.0078, slope(x, y, z), 0.036);
+    if (d < 0.015 && d > -0.015) d += 0.0015 - fold(x, y, z) * 0.0035;
+    // Below the edge there is nothing; above the wraps the head part goes on.
+    d = cut(d, (hemAt(x, z) - y) * 0.8, 0.007);
+    return cut(d, y - (SH + 0.104) - smooth(-0.02, -0.1, z) * 0.012 + x * side * 0.12, 0.006);
+  };
+  const box: Box = { min: [-0.25, SH - worn.hem - 0.04, -0.23], max: [0.25, SH + 0.15, 0.16] };
+  const mesh = paint(f, box, cell, (x, y, z) => 0.84 + 0.16 * fold(x, y, z));
+  return withHem(mesh, (x, y, z) => clamp01((y - hemAt(x, z)) / HEM));
+}
+/** Width of the zone in which the shader knows the distance to the edge of a scarf, m. */
+const HEM = 0.03;
+
+/** Stores the distance to the edge of the cloth in the third color value (kinds veil and drape). */
+function withHem(m: Mesh, at: (x: number, y: number, z: number) => number): Mesh {
+  for (let i = 0; i < m.color.length; i += 3) m.color[i + 2] = at(m.position[i], m.position[i + 1], m.position[i + 2]);
+  return m;
 }
 
 /** Baseball cap: panels, a button on top, a visor and the gap above the strap at the back. */
@@ -402,6 +485,7 @@ const CELL = {
 export const garmentMesh = (top: number, build: number, pose: number, lod: Lod) => garment({ ...plainShape(HAIR.short), top, build, pose }, CELL[lod].top);
 export const legsMesh = (build: number, lod: Lod) => legs({ ...plainShape(HAIR.short), build }, CELL[lod].legs);
 export const limbsMesh = (top: number, pose: number, lod: Lod) => limbs({ ...plainShape(HAIR.short), top, pose }, CELL[lod].limbs);
-export const faceMesh = (male: boolean, v: number, ears: boolean, lod: Lod) => face(male, v, ears, CELL[lod].face);
+export const faceMesh = (male: boolean, v: number, hairStyle: number, lod: Lod) => face(male, v, hairStyle, CELL[lod].face);
 export const coverMesh = (style: number, v: number, lod: Lod) => (style === HAIR.scarf ? headscarf(v, CELL[lod].cover) : cap(CELL[lod].cover));
+export const drapeMesh = (top: number, build: number, v: number, lod: Lod) => drape(top, build, v, CELL[lod].cover * 0.85);
 export const wrapMesh = (lod: Lod) => neckScarf(CELL[lod].wrap);
