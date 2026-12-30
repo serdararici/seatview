@@ -17,6 +17,7 @@ import type {
   Vec3,
   VenueConfig,
 } from "./types";
+import { GEAR_KINDS, PERFORMER_ROLES } from "./types";
 
 const VENUE_TYPES = ["amphitheater", "cinema", "train"] as const;
 const DATA_STATUSES = ["sample", "verified"] as const;
@@ -243,7 +244,19 @@ function parseScenery(raw: unknown, label: string, structures: StructuresConfig)
         yaw: finite(o.yaw, `${l}.yaw`),
       };
     }),
-    performers: list(s.performers, `${label}.performers`, vec2),
+    performers: list(s.performers, `${label}.performers`, (x, l) => {
+      const o = asObject(x, l);
+      return { position: vec2(o.position, `${l}.position`), yaw: finite(o.yaw, `${l}.yaw`), role: oneOf(o.role, PERFORMER_ROLES, `${l}.role`) };
+    }),
+    stageGear: list(s.stageGear, `${label}.stageGear`, (x, l) => {
+      const o = asObject(x, l);
+      return {
+        kind: oneOf(o.kind, GEAR_KINDS, `${l}.kind`),
+        position: vec2(o.position, `${l}.position`),
+        yaw: finite(o.yaw, `${l}.yaw`),
+        up: nonNegative(o.up, `${l}.up`),
+      };
+    }),
     colonnade: {
       tier: tierRef(col.tier, structures.tiers, `${label}.colonnade.tier`),
       offset: nonNegative(col.offset, `${label}.colonnade.offset`),

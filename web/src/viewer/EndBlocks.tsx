@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { aisleEndBlocks, END_BLOCK_SIZE } from "@/engine/layout/amphitheaterLayout";
 import type { VenueConfig } from "@/engine/types";
 import { colors } from "@/theme";
-import { NUMBER_ATLAS_GRID, rowNumberAtlas } from "./scenery/textures";
+import { atlasTiles, numberAtlas } from "./scenery/textures";
 
 /** Side of the square number decal on top of a block, in meters. */
 const DECAL = 0.27;
@@ -19,7 +19,7 @@ export default function EndBlocks({ venue }: { venue: VenueConfig }) {
   const [along, radial, height] = END_BLOCK_SIZE;
 
   const { boxes, decals, atlas, decalMaterial } = useMemo(() => {
-    const atlas = rowNumberAtlas(colors.rowNumber);
+    const atlas = numberAtlas(colors.rowNumber);
     const boxGeo = new THREE.BoxGeometry(along, height, radial);
     boxGeo.translate(0, height / 2, 0);
     const boxes = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: colors.endBlock, roughness: 0.85 }), blocks.length);
@@ -36,18 +36,7 @@ export default function EndBlocks({ venue }: { venue: VenueConfig }) {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const [cols, rows] = NUMBER_ATLAS_GRID;
-    decalMaterial.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float aTile;")
-        .replace(
-          "#include <uv_vertex>",
-          // Map the plane's 0..1 uv into the tile for this instance. The atlas
-          // is not flipped (row 0 at the top), so v is mirrored.
-          `#include <uv_vertex>
-          vMapUv = (vec2(uv.x, 1.0 - uv.y) + vec2(mod(aTile, ${cols}.0), floor(aTile / ${cols}.0))) / vec2(${cols}.0, ${rows}.0);`,
-        );
-    };
+    atlasTiles(decalMaterial);
     const decals = new THREE.InstancedMesh(decalGeo, decalMaterial, blocks.length);
     return { boxes, decals, atlas, decalMaterial };
   }, [blocks, along, radial, height]);

@@ -11,7 +11,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Seat } from "@/engine/types";
 import { colors } from "@/theme";
+import { BACK_LEAN, backPoint } from "@/engine/seatShell";
+import { atlasTiles, numberAtlas } from "./scenery/textures";
 import { contactShadowTexture, shellSeatGeometry } from "./seatGeometry";
+import { withStageGlow } from "./stageGlow";
 
 /** Side of the square contact shadow under a seat, in meters. */
 const SHADOW_SIZE = 0.62;
@@ -26,16 +29,22 @@ interface Props {
   selected: number | null;
   /** Seat under the mouse (from SeatPicker), or null. */
   hovered: number | null;
+  /** Wear on the plastic and painted seat numbers (off on weak devices). */
+  worn: boolean;
   /** Arc segments of the seat back (lower on weak devices). */
   detail: number;
   /** When set, seats of other blocks are dimmed so this block stands out. */
   focusBlock: string | null;
 }
 
+/** Painted number on the rear of the seat back: quad size (m) and height on the back (0..1). */
+const NUMBER_SIZE = 0.15;
+const NUMBER_UP = 0.66;
+
 /** Brightness of seats outside the focused block. */
 const DIMMED = 0.45;
 
-export default function SeatInstances({ seats, seatColor, selected, hovered: hoveredProp, detail, focusBlock }: Props) {
+export default function SeatInstances({ seats, seatColor, selected, hovered: hoveredProp, worn, detail, focusBlock }: Props) {
   const shells = useRef<THREE.InstancedMesh>(null);
   const shadows = useRef<THREE.InstancedMesh>(null);
   const hovered = useRef<number | null>(null);
@@ -51,11 +60,58 @@ export default function SeatInstances({ seats, seatColor, selected, hovered: hov
   const baseColors = useMemo(() => {
     const base = new THREE.Color(seatColor);
     return seats.map((s, i) => {
-      const jitter = 0.93 + 0.1 * fract(Math.sin(i * 12.9898) * 43758.5453);
+      // Most seats differ a little; about one in twelve is a newer or a more faded one.
+      const h = fract(Math.sin(i * 12.9898) * 43758.5453);
+      const odd = fract(Math.sin(i * 4.317) * 9631.7);
+      const jitter = (0.84 + 0.24 * h) * (odd < 0.05 ? 1.22 : odd < 0.085 ? 0.72 : 1);
       const dim = focusBlock !== null && s.blockId !== focusBlock ? DIMMED : 1;
       return base.clone().multiplyScalar(jitter * dim);
     });
   }, [seats, seatColor, focusBlock]);
+
+  const material = useMemo(
+    // Glossy plastic: smooth but not mirror-like. Both sides: the back is a thin shell.
+    () => {
+      const base = { roughness: 0.34, metalness: 0, side: THREE.DoubleSide } as const;
+      if (!worn) return new THREE.MeshStandardMaterial(base);
+      return withStageGlow(new THREE.MeshPhysicalMaterial({ ...base, clearcoat: 0.35, clearcoatRoughness: 0.3 }), "seat", true);
+    },
+    [worn],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+
+  // Painted seat numbers, readable for the people in the row behind.
+  const numbers = useMemo(() => {
+    if (!worn) return null;
+    const atlas = numberAtlas(colors.seatNumber);
+    const g = new THREE.PlaneGeometry(NUMBER_SIZE, NUMBER_SIZE);
+    g.rotateY(Math.PI); // faces the row behind (−z)
+    g.rotateX(BACK_LEAN);
+    g.translate(...backPoint(Math.PI, NUMBER_UP, 0.007));
+    g.setAttribute("aTile", new THREE.InstancedBufferAttribute(new Float32Array(seats.map((s) => s.number - 1)), 1));
+    const mat = new THREE.MeshStandardMaterial({ map: atlas, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    atlasTiles(mat);
+    const mesh = new THREE.InstancedMesh(g, mat, seats.length);
+    const o = new THREE.Object3D();
+    seats.forEach((s, i) => {
+      o.position.set(...s.position);
+      o.rotation.set(0, s.facing, 0);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+    });
+    mesh.computeBoundingSphere();
+    return { mesh, atlas };
+  }, [seats, worn]);
+  useEffect(
+    () => () => {
+      if (!numbers) return;
+      numbers.mesh.geometry.dispose();
+      (numbers.mesh.material as THREE.Material).dispose();
+      numbers.mesh.dispose();
+      numbers.atlas.dispose();
+    },
+    [numbers],
+  );
 
   // Transforms: written once per seat list.
   useLayoutEffect(() => {
@@ -135,10 +191,8 @@ export default function SeatInstances({ seats, seatColor, selected, hovered: hov
 
   return (
     <group>
-      <instancedMesh ref={shells} args={[geometry, undefined, seats.length]} frustumCulled={false}>
-        {/* Glossy plastic: smooth but not mirror-like. Both sides: the back is a thin shell. */}
-        <meshStandardMaterial color="#ffffff" roughness={0.32} metalness={0} side={THREE.DoubleSide} />
-      </instancedMesh>
+      <instancedMesh ref={shells} args={[geometry, undefined, seats.length]} material={material} frustumCulled={false} />
+      {numbers && <primitive object={numbers.mesh} />}
 
       <instancedMesh ref={shadows} args={[undefined, undefined, seats.length]} frustumCulled={false} renderOrder={1}>
         <planeGeometry args={[SHADOW_SIZE, SHADOW_SIZE]} />

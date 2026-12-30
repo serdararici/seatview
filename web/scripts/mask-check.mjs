@@ -16,19 +16,27 @@ const seats = [
 const modes = [["empty", "bos"], ["full", "dolu"], ["tall", "uzun"]];
 
 const browser = await puppeteer.launch({ executablePath: BROWSER, headless: "new", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] });
-const rows = [];
-for (const link of seats) {
-  for (const [mode, param] of modes) {
-    const page = await browser.newPage();
+const jobs = seats.flatMap((link) => modes.map(([mode, param]) => ({ link, mode, param })));
+const rows = new Array(jobs.length);
+let next = 0;
+// A few pages at a time: the result is a still render, so it does not depend on speed.
+async function worker() {
+  while (next < jobs.length) {
+    const k = next++;
+    const { link, mode, param } = jobs[k];
+    const context = await browser.createBrowserContext(); // own window: background tabs do not render
+    const page = await context.newPage();
     await page.setViewport({ width: 800, height: 600 });
     await page.goto(`${origin}/venue/harbiye-acikhava?debug=1&seat=${link}&crowd=${param}`, { waitUntil: "load", timeout: 90000 });
     await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 60 && window.__seatviewMask, { timeout: 90000 });
-    await new Promise((r) => setTimeout(r, 1200)); // near models are in place after arrival
+    await page.waitForSelector('section[aria-labelledby="seat-title"]', { timeout: 30000 }); // arrived
+    await new Promise((r) => setTimeout(r, 600)); // near models are in place after arrival
     const r = await page.evaluate((l, m) => window.__seatviewMask(l, m), link, mode);
-    rows.push({ seat: link, mode, calc: +(r.calc * 100).toFixed(1), mask: +(r.mask * 100).toFixed(1), diff: +((r.calc - r.mask) * 100).toFixed(1) });
-    await page.close();
+    rows[k] = { seat: link, mode, calc: +(r.calc * 100).toFixed(1), mask: +(r.mask * 100).toFixed(1), diff: +((r.calc - r.mask) * 100).toFixed(1) };
+    await context.close();
   }
 }
+await Promise.all([worker(), worker(), worker(), worker()]);
 await browser.close();
 console.table(rows);
 const abs = rows.map((r) => Math.abs(r.diff));

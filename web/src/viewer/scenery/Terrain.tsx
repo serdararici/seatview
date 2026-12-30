@@ -12,6 +12,7 @@ import { outerBackRadius } from "@/engine/layout/amphitheaterLayout";
 import { groundKindAt, terrainHeightAt } from "@/engine/layout/scenery";
 import type { VenueConfig } from "@/engine/types";
 import { colors, type LightMode, scenePalettes } from "@/theme";
+import { useSurface } from "../surfaces";
 
 /** Same 1 cm drop as the ground inside the bowl, so the two meet without a step. */
 const GROUND_Y = -0.01;
@@ -31,9 +32,10 @@ function ringRadii(inner: number): number[] {
   return radii;
 }
 
-export default function Terrain({ venue, mode }: { venue: VenueConfig; mode: LightMode }) {
+export default function Terrain({ venue, mode, textures }: { venue: VenueConfig; mode: LightMode; textures: boolean }) {
   const { geometry, skirt, kinds } = useMemo(() => buildTerrain(venue), [venue]);
   const palette = scenePalettes[mode];
+  const maps = useSurface("steps", 5.3, textures);
 
   // Recolor per light mode (cheap: one pass over the vertex colors).
   useLayoutEffect(() => {
@@ -60,7 +62,7 @@ export default function Terrain({ venue, mode }: { venue: VenueConfig; mode: Lig
   return (
     <group>
       <mesh geometry={geometry} receiveShadow>
-        <meshStandardMaterial vertexColors roughness={1} />
+        <meshStandardMaterial key={maps ? "maps" : "plain"} vertexColors roughness={1} {...maps} />
       </mesh>
       <mesh geometry={skirt} receiveShadow>
         <meshStandardMaterial color={colors.wall} roughness={1} side={THREE.DoubleSide} />
@@ -74,6 +76,7 @@ function buildTerrain(venue: VenueConfig) {
   const radii = ringRadii(inner);
   const n = ANGLE_SEGMENTS;
   const pos: number[] = [];
+  const uv: number[] = []; // meters
   const kinds: { kind: "paving" | "road" | "grass" }[] = [];
   for (const r of radii) {
     for (let j = 0; j <= n; j++) {
@@ -81,6 +84,7 @@ function buildTerrain(venue: VenueConfig) {
       const x = r * Math.sin(a);
       const z = r * Math.cos(a);
       pos.push(x, terrainHeightAt(venue, x, z) + GROUND_Y, z);
+      uv.push(x, z);
       kinds.push({ kind: groundKindAt(venue, x, z) });
     }
   }
@@ -98,6 +102,7 @@ function buildTerrain(venue: VenueConfig) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(new Array(pos.length).fill(1), 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();

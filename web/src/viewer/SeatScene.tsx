@@ -14,10 +14,8 @@
 
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Bloom, EffectComposer, ToneMapping } from "@react-three/postprocessing";
 import Link from "next/link";
-import { ToneMappingMode } from "postprocessing";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
 import type { AudienceMode } from "@/engine/audience";
 import { ceilingHeightAt, surfaceHeightAt } from "@/engine/layout/scenery";
@@ -25,7 +23,7 @@ import { audienceFor } from "@/engine/audience";
 import { buildPickScene } from "@/engine/pick";
 import type { BlockConfig, Seat, VenueConfig } from "@/engine/types";
 import type { LightMode } from "@/theme";
-import Audience, { isNearSeat } from "./Audience";
+import Audience, { isNearSeat, NEAR_RADIUS } from "./Audience";
 import { BlockLabelButtons, createLabelStore, LabelTracker, labelOrder } from "./BlockLabels";
 import CameraRig from "./CameraRig";
 import DebugProbe from "./DebugProbe";
@@ -53,10 +51,12 @@ import {
 import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
 import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
 import PickProbe from "./PickProbe";
+import Precompile from "./Precompile";
 import City from "./scenery/City";
 import Colonnade from "./scenery/Colonnade";
 import Lighting from "./scenery/Lighting";
 import Plateau from "./scenery/Plateau";
+import SceneEnvironment from "./scenery/SceneEnvironment";
 import Sky from "./scenery/Sky";
 import StageSet from "./scenery/StageSet";
 import Terrain from "./scenery/Terrain";
@@ -68,8 +68,10 @@ import SeatInstances from "./SeatInstances";
 import SeatPicker from "./SeatPicker";
 import styles from "./SeatScene.module.css";
 import SettingsMenu, { LightToggle } from "./SettingsMenu";
-import SpeedBlur from "./SpeedBlur";
 import VenueModel from "./VenueModel";
+
+/** Post-processing, a separate download that weak devices skip. */
+const Effects = lazy(() => import("./Effects"));
 
 /** How long a picked seat glows before the camera leaves for it (ms). */
 const GLOW_MS = 300;
@@ -98,6 +100,11 @@ export default function SeatScene({ venue, seats }: Props) {
   const depth = useRef(0);
   const [light, setLight] = useState<LightMode>("evening");
   const [quality, setQuality] = useState<Quality>("high");
+  // The scene waits for the quality guess, so weak devices never load what they do not need.
+  const [measured, setMeasured] = useState(false);
+  // Frames are drawn once all shaders are compiled (see Precompile).
+  const [compiled, setCompiled] = useState(false);
+  const onCompiled = useCallback(() => setCompiled(true), []);
   const [cuts, setCuts] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [crowd, setCrowd] = useState<AudienceMode>("full");
@@ -320,7 +327,7 @@ export default function SeatScene({ venue, seats }: Props) {
   const nearCenters = useMemo(() => [...new Set([arrived, target].filter((n): n is number => n !== null))], [arrived, target]);
 
   // What a click can hit: the drawn people and seats, and the scenery in front of them.
-  const pickScene = useMemo(() => buildPickScene(venue, seats, people, (i) => !isNearSeat(seats, nearCenters, i)), [venue, seats, people, nearCenters]);
+  const pickScene = useMemo(() => buildPickScene(venue, seats, people, (i) => !isNearSeat(seats, nearCenters, i, Math.max(NEAR_RADIUS, q.midRadius))), [venue, seats, people, nearCenters, q.midRadius]);
 
   return (
     <div className={styles.root}>
@@ -328,73 +335,70 @@ export default function SeatScene({ venue, seats }: Props) {
         className={styles.canvas}
         camera={{ fov: CAMERA_FOV, near: 0.1, far: 4000 }}
         dpr={q.dpr}
+        frameloop={compiled ? "always" : "never"}
         shadows={q.shadowMap > 0 ? "soft" : false}
         aria-label={`${venue.name} 3B görünümü`}
         onCreated={({ gl }) => {
           // Guess the quality tier from the device once the GL context exists.
           setQuality(detectQuality(gl.getContext()));
+          setMeasured(true);
         }}
       >
-        {/* Step down a tier when the frame rate stays low (not when forced by the URL). */}
-        <PerformanceMonitor
-          flipflops={2}
-          onDecline={() => {
-            if (!qualityFromUrl()) setQuality((x) => lowerQuality(x));
-          }}
-        />
-        <Sky mode={light} />
-        <Lighting venue={venue} mode={light} shadowMap={q.shadowMap} />
-        <Terrain venue={venue} mode={light} />
-        <Trees venue={venue} mode={light} share={q.treeShare} castShadow={q.treeShadows} />
-        <City venue={venue} mode={light} share={q.cityShare} />
-        <VenueModel venue={venue} mode={light} />
-        <EndBlocks venue={venue} />
-        <Colonnade venue={venue} mode={light} />
-        <Plateau venue={venue} mode={light} />
-        <StageSet venue={venue} mode={light} beams={q.beams} />
-        <SeatInstances
-          seats={seats}
-          seatColor={venue.appearance.seatColor}
-          selected={seat ? selected : null}
-          hovered={hovered}
-          detail={q.seatDetail}
-          focusBlock={view === "block" ? blockId : null}
-        />
-        <Audience seats={seats} people={people} nearCenters={nearCenters} lowDetail={quality === "low"} />
-        <SeatPicker scene={pickScene} ignore={seat ? selected : null} onHover={onHover} onPick={pickSeatIndex} />
-        <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} />
-        <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} edge={view === "block"} />
-        <ViewCamera
-          venue={venue}
-          view={view}
-          block={block}
-          seat={seat}
-          kind={nav.kind}
-          animate={animate}
-          onCut={onCut}
-          onDepart={onDepart}
-          onArrive={onArrive}
-          sheetHeight={cardOn ? sheetHeight : 0}
-        />
-        {q.postprocessing && (
-          // Post-processing renders to its own buffer, so tone mapping runs as
-          // the last effect (the renderer's own tone mapping is bypassed).
-          <EffectComposer multisampling={4}>
-            <SpeedBlur moving={moving} />
-            <Bloom
-              intensity={light === "evening" ? 0.8 : 0.15}
-              // High enough that lit faces and clothes in the front rows do not bloom.
-              luminanceThreshold={light === "evening" ? 1.05 : 1.15}
-              luminanceSmoothing={0.2}
-              mipmapBlur
+        {/* Nothing is built before the tier is known (and the post-processing code is there):
+            another tier needs other shaders, and compiling them twice doubles the wait. */}
+        {measured && (
+          <Suspense fallback={null}>
+            {/* Step down a tier when the frame rate stays low (not when forced by the URL). */}
+            <PerformanceMonitor
+              flipflops={2}
+              onDecline={() => {
+                if (!qualityFromUrl()) setQuality((x) => lowerQuality(x));
+              }}
             />
-            <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-          </EffectComposer>
+            <Sky mode={light} />
+            <Lighting venue={venue} mode={light} shadowMap={q.shadowMap} />
+            {q.environment && <SceneEnvironment mode={light} />}
+            <Terrain venue={venue} mode={light} textures={q.textures} />
+            <Trees venue={venue} mode={light} share={q.treeShare} cards={q.leafCards} castShadow={q.treeShadows} />
+            <City venue={venue} mode={light} share={q.cityShare} />
+            <VenueModel venue={venue} mode={light} textures={q.textures} />
+            <EndBlocks venue={venue} />
+            <Colonnade venue={venue} mode={light} textures={q.textures} glow={q.beams} />
+            <Plateau venue={venue} mode={light} />
+            <StageSet venue={venue} mode={light} beams={q.beams} textures={q.textures} fine={q.beams} />
+            <SeatInstances
+              seats={seats}
+              seatColor={venue.appearance.seatColor}
+              selected={seat ? selected : null}
+              hovered={hovered}
+              worn={q.textures}
+              detail={q.seatDetail}
+              focusBlock={view === "block" ? blockId : null}
+            />
+            <Audience seats={seats} people={people} nearCenters={nearCenters} quality={quality} midRadius={q.midRadius} mode={light} />
+            <SeatPicker scene={pickScene} ignore={seat ? selected : null} onHover={onHover} onPick={pickSeatIndex} />
+            <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} />
+            <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} edge={view === "block"} />
+            <ViewCamera
+              venue={venue}
+              view={view}
+              block={block}
+              seat={seat}
+              kind={nav.kind}
+              animate={animate}
+              onCut={onCut}
+              onDepart={onDepart}
+              onArrive={onArrive}
+              sheetHeight={cardOn ? sheetHeight : 0}
+            />
+            {q.postprocessing && <Effects light={light} occlusion={q.occlusion} moving={moving} />}
+            <DebugProbe quality={quality} seats={seats} people={people} />
+            <MaskProbe venue={venue} seats={seats} />
+            <WhenDrawn onDrawn={onDrawn} />
+            <PickProbe ignore={seat ? selected : null} />
+            <Precompile buffered={q.postprocessing} onReady={onCompiled} />
+          </Suspense>
         )}
-        <DebugProbe quality={quality} seats={seats} people={people} />
-        <MaskProbe venue={venue} seats={seats} />
-        <WhenDrawn onDrawn={onDrawn} />
-        <PickProbe ignore={seat ? selected : null} />
       </Canvas>
 
       {cuts > 0 && <div key={cuts} className={styles.cut} aria-hidden="true" />}

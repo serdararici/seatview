@@ -35,6 +35,18 @@ function box(w: number, h: number, d: number, tilt: number, move: Vec3): Triangl
   ];
 }
 
+/** Seat back: arc it covers (radians), radius, height (m) and lean (radians). */
+const BACK_ARC = 1.35;
+const BACK_RADIUS = 0.33;
+const BACK_HEIGHT = 0.4;
+export const BACK_LEAN = -0.16;
+
+/** Point on the seat back at an angle (from +z toward +x; PI = the middle) and a height share 0..1, `out` meters outside it. */
+export function backPoint(angle: number, up: number, out = 0): Vec3 {
+  const r = BACK_RADIUS * (0.94 + 0.06 * up) + out;
+  return place([r * Math.sin(angle), BACK_HEIGHT * up, 0.13 + r * Math.cos(angle)], BACK_LEAN, [0, 0.47, 0]);
+}
+
 /**
  * Shell seat: a thin seat pan, a curved back (a slice of a cylinder around the
  * sitter, leaning back a little), a lip joining them and a central support.
@@ -48,14 +60,7 @@ export function seatShellTriangles(detail: number): Triangle[] {
   ];
   // Back: cylinder slice around an axis 0.13 m in front of the seat center,
   // so its middle is at z = -0.20; a little narrower at the bottom.
-  const arc = 1.35; // radians
-  const radius = 0.33;
-  const height = 0.4;
-  const at = (k: number, top: boolean): Vec3 => {
-    const angle = Math.PI - arc / 2 + (arc * k) / detail; // from +z toward +x
-    const r = top ? radius : radius * 0.94;
-    return place([r * Math.sin(angle), top ? height : 0, 0.13 + r * Math.cos(angle)], -0.16, [0, 0.47, 0]);
-  };
+  const at = (k: number, top: boolean) => backPoint(Math.PI - BACK_ARC / 2 + (BACK_ARC * k) / detail, top ? 1 : 0);
   for (let k = 0; k < detail; k++) out.push(...quad(at(k, false), at(k + 1, false), at(k + 1, true), at(k, true)));
   return out;
 }

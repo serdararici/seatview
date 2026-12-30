@@ -20,8 +20,17 @@ export const CAMERA_FOV = 60;
 /** Seated eye height above the row floor, in meters (see engine/audience.ts for the source). */
 export { EYE_HEIGHT } from "@/engine/audience";
 
-/** Extra horizontal reach on portrait screens (1.25 = the outer ends may crop slightly; every block stays in frame). */
-const PORTRAIT_CROP = 1.25;
+/**
+ * Portrait screens look from the side of the stage: the bowl is much wider
+ * than deep, so its long axis has to run along the long side of the screen.
+ * Seen from behind the audience it could never fill more than a third of a
+ * phone. Angles in degrees; yaw 0 = from behind the audience.
+ */
+const PORTRAIT = { yaw: 78, elevation: 52 };
+/** Landscape: from behind the audience, ~55° down (see overviewPose). */
+const LANDSCAPE = { yaw: 0, elevation: 55 };
+/** Portrait: rows up to this share of every main block stay in frame; the last rows and the road may be cut at the side. */
+const PORTRAIT_ROWS = 0.85;
 
 /** Extra room around the venue in the framed views (1.1 = 10 % margin). */
 const FRAME_MARGIN = 1.1;
@@ -33,43 +42,44 @@ function halfFov(aspect: number): { v: number; h: number } {
 }
 
 /**
- * Elevated view from behind the audience, looking at the middle of the venue.
- * Finds the smallest distance at which every outline point of the venue
- * projects inside the frame (with margin). Fitting the real points matters:
+ * Elevated view of the whole venue: from behind the audience, on portrait
+ * screens from the side. Finds the smallest distance at which every point that
+ * matters projects inside the frame (with margin). Fitting the real points matters:
  * the near edge of the seating is much closer to the camera than the center,
  * and a bounding sphere would leave the venue far too small.
  */
 export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
   const { min, max } = venueBounds(venue);
-  const center: Vec3 = [(min[0] + max[0]) / 2, max[1] / 3, (min[2] + max[2]) / 2];
-  // Look down at ~55° from behind the audience (+z side): steep enough that
-  // the colonnade and road behind the top row stay a thin band at the bottom
-  // and the stands and stage fill the frame.
-  const elev = (55 * Math.PI) / 180;
-  const dir: Vec3 = [0, Math.sin(elev), Math.cos(elev)]; // center -> camera
+  const portrait = aspect < 1;
+  // Landscape: steep enough that the colonnade and road behind the top row
+  // stay a thin band at the bottom and the stands and stage fill the frame.
+  const { yaw: yawDeg, elevation } = portrait ? PORTRAIT : LANDSCAPE;
+  const yaw = (yawDeg * Math.PI) / 180;
+  const elev = (elevation * Math.PI) / 180;
   const { v, h } = halfFov(aspect);
   const tanV = Math.tan(v) / FRAME_MARGIN;
-  // On portrait screens the full width of the bowl would leave it a thin band:
-  // let the outer ends of the stands crop at the sides instead (the user can
-  // drag to look around).
-  const portraitCrop = aspect < 1 ? PORTRAIT_CROP : 1;
-  const tanH = (Math.tan(h) * portraitCrop) / FRAME_MARGIN;
+  const tanH = Math.tan(h) / FRAME_MARGIN;
   // Frame the seating bowl and stage; the colonnade behind the last row may be
-  // cut at the bottom edge (fitting it too leaves the bowl small).
-  const points = venueOutlinePoints(venue);
+  // cut at the edge (fitting it too leaves the bowl small).
+  const points = portrait ? portraitPoints(venue) : venueOutlinePoints(venue);
+  const center: Vec3 = [(min[0] + max[0]) / 2, max[1] / 3, (min[2] + max[2]) / 2];
+  if (portrait) {
+    const zs = points.map((p) => p[2]);
+    center[2] = (Math.min(...zs) + Math.max(...zs)) / 2;
+  }
 
-  // Camera basis: forward = -dir = (0, -sin, -cos), right = +x and
-  // up = (0, cos, -sin), perpendicular to forward in the y/z plane.
+  // Camera basis: dir = center -> camera, forward = -dir, right = the
+  // horizontal axis across the view, up = perpendicular to both.
+  const dir: Vec3 = [Math.sin(yaw) * Math.cos(elev), Math.sin(elev), Math.cos(yaw) * Math.cos(elev)];
+  const right: Vec3 = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const up: Vec3 = [-Math.sin(yaw) * Math.sin(elev), Math.cos(elev), -Math.cos(yaw) * Math.sin(elev)];
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   // A point is in frame when |right offset| <= depth·tanH and |up offset| <= depth·tanV.
   const fits = (dist: number) =>
-    points.every(([x, y, z]) => {
-      const px = x - center[0];
-      const py = y - (center[1] + dist * dir[1]);
-      const pz = z - (center[2] + dist * dir[2]);
-      const depth = -(py * dir[1] + pz * dir[2]); // along the view direction
-      if (depth <= 0.1) return false;
-      const up = py * Math.cos(elev) - pz * Math.sin(elev);
-      return Math.abs(px) <= depth * tanH && Math.abs(up) <= depth * tanV;
+    points.every((p) => {
+      const q: Vec3 = [p[0] - center[0] - dist * dir[0], p[1] - center[1] - dist * dir[1], p[2] - center[2] - dist * dir[2]];
+      const depth = -dot(q, dir);
+      return depth > 0.1 && Math.abs(dot(q, right)) <= depth * tanH && Math.abs(dot(q, up)) <= depth * tanV;
     });
 
   // Bisection between a distance that is too close and one that surely fits.
@@ -81,9 +91,24 @@ export function overviewPose(venue: VenueConfig, aspect: number): CameraPose {
     else lo = mid;
   }
   return {
-    position: [center[0], center[1] + hi * dir[1], center[2] + hi * dir[2]],
+    position: [center[0] + hi * dir[0], center[1] + hi * dir[1], center[2] + hi * dir[2]],
     target: center,
   };
+}
+
+/** What a portrait overview has to show: most rows of every main block at three angles, and the stage. */
+function portraitPoints(venue: VenueConfig): Vec3[] {
+  const { position: [sx, , sz], width, depth, height } = venue.stage;
+  const points: Vec3[] = [-0.5, 0.5].flatMap((k) => [
+    [sx + k * width, height, sz] as Vec3,
+    [sx + k * width, height, sz - depth] as Vec3,
+  ]);
+  for (const b of venue.blocks.filter((x) => x.label.length === 1)) {
+    const row = Math.floor((b.rows - 1) * PORTRAIT_ROWS);
+    const r = rowRadius(b, row);
+    points.push([r * Math.sin(b.centerAngle), rowFloorHeight(b, row), r * Math.cos(b.centerAngle)]);
+  }
+  return points;
 }
 
 /** Height of the block camera above the block's last row, in meters. */

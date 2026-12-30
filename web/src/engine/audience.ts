@@ -36,6 +36,12 @@ export const SEAT_HEIGHT = 0.44;
 /** Seated eye height above the row floor for the viewer, m: seat pan + sitting eye height. */
 export const EYE_HEIGHT = SEAT_HEIGHT + SITTING_EYE_RATIO * VIEWER_STATURE;
 
+/** What a person wears on the head; the index is Person.hairStyle. */
+export const HAIR = { short: 0, long: 1, buzz: 2, tied: 3, scarf: 4, cap: 5 } as const;
+export const HAIR_STYLES: number[] = Object.values(HAIR);
+/** Share of people looking at a phone (estimate). */
+const PHONE_SHARE = 0.03;
+
 export type AudienceMode = "empty" | "full" | "tall";
 
 /** One seated person. Colors and pose are indexes/values the viewer maps to looks. */
@@ -52,8 +58,10 @@ export interface Person {
   clothes: number;
   hair: number;
   skin: number;
-  /** Hair style: 0 short, 1 long, 2 none (bald or cap-like). */
+  /** One of HAIR (what is on the head: hair, a headscarf or a cap). */
   hairStyle: number;
+  /** Looks at a phone (drawn as a small lit screen in the hands). */
+  phone: boolean;
 }
 
 /** FNV-1a hash of a string, as an unsigned 32-bit integer. */
@@ -91,6 +99,23 @@ export function personAt(seat: Seat, seatIndex: number): Person {
   return naturalHair(drawPerson(seat, seatIndex));
 }
 
+/** Cumulative shares of the head styles (estimates from the night photos). */
+const MALE_STYLES: [number, number][] = [
+  [0.74, HAIR.short],
+  [0.88, HAIR.buzz],
+  [1, HAIR.cap],
+];
+const FEMALE_STYLES: [number, number][] = [
+  [0.52, HAIR.long],
+  [0.74, HAIR.tied],
+  [0.88, HAIR.scarf],
+  [1, HAIR.short],
+];
+
+function pickStyle(x: number, shares: [number, number][]): number {
+  return shares.find(([upTo]) => x < upTo)![1];
+}
+
 function drawPerson(seat: Seat, seatIndex: number): Person {
   const r = seatRandom(seat);
   const male = r() < 0.5;
@@ -104,13 +129,14 @@ function drawPerson(seat: Seat, seatIndex: number): Person {
     clothes: Math.floor(r() * PALETTE_SIZES.clothes),
     hair: Math.floor(r() * PALETTE_SIZES.hair),
     skin: Math.floor(r() * PALETTE_SIZES.skin),
-    hairStyle: male ? (r() < 0.2 ? 2 : 0) : r() < 0.6 ? 1 : 0,
+    hairStyle: male ? pickStyle(r(), MALE_STYLES) : pickStyle(r(), FEMALE_STYLES),
+    phone: r() < PHONE_SHARE,
   };
 }
 
-/** Grey (the last hair color) only on short hair: long hair keeps natural black to light brown. */
+/** Grey (the last hair color) only on short hair: long and tied hair keeps natural black to light brown. */
 function naturalHair(p: Person): Person {
-  return p.hairStyle === 1 && p.hair === PALETTE_SIZES.hair - 1 ? { ...p, hair: 1 } : p;
+  return (p.hairStyle === HAIR.long || p.hairStyle === HAIR.tied) && p.hair === PALETTE_SIZES.hair - 1 ? { ...p, hair: 1 } : p;
 }
 
 /**
@@ -177,7 +203,8 @@ export function audienceFor(seats: Seat[], viewerIndex: number | null, mode: Aud
 /** Stature the body primitives are defined at, m. */
 export const REFERENCE_STATURE = 1.7;
 
-export type BodyPart = "clothes" | "trousers" | "skin" | "hair";
+/** "cover" = headscarf or cap. */
+export type BodyPart = "clothes" | "trousers" | "skin" | "hair" | "cover";
 
 export interface Capsule {
   kind: "capsule";
@@ -205,57 +232,91 @@ export type Primitive = Capsule | Sphere;
 const SH = SITTING_SHOULDER_RATIO * REFERENCE_STATURE; // shoulder height above the pan ≈ 0.58
 const HEAD_UP = SITTING_HEIGHT_RATIO * REFERENCE_STATURE - HEAD_RADIUS * 1.08; // head center ≈ 0.72
 
-/** Head: an ellipsoid a little narrower than deep; its top is the sitting height. */
-const HEAD_SCALE: Vec3 = [0.9, 1.08, 1];
+/** Skull: an ellipsoid narrower than deep; its top is the sitting height. */
+const HEAD_SCALE: Vec3 = [0.86, 1.08, 1.02];
+
+/** Center of the head in the local frame (the viewer shapes hairline and face around it). */
+export const HEAD_CENTER: Vec3 = [0, HEAD_UP, 0];
 
 const BODY: Primitive[] = [
   // Torso: wider than deep, from the hips to the base of the neck.
-  { kind: "capsule", a: [0, 0.12, -0.06], b: [0, SH - 0.08, -0.05], r: 0.13, scale: [1.3, 1, 0.85], part: "clothes", far: true },
-  // Sloped shoulders: from the base of the neck down to each shoulder joint.
-  { kind: "capsule", a: [0, SH - 0.005, -0.05], b: [-0.18, SH - 0.055, -0.05], r: 0.055, part: "clothes", far: true },
-  { kind: "capsule", a: [0, SH - 0.005, -0.05], b: [0.18, SH - 0.055, -0.05], r: 0.055, part: "clothes", far: true },
+  { kind: "capsule", a: [0, 0.12, -0.06], b: [0, SH - 0.1, -0.05], r: 0.13, scale: [1.25, 1, 0.85], part: "clothes", far: true },
+  // Shoulders: a slope from the side of the neck (trapezius) down to each rounded shoulder joint.
+  { kind: "capsule", a: [-0.03, SH + 0.005, -0.05], b: [-0.17, SH - 0.055, -0.05], r: 0.052, part: "clothes", far: true },
+  { kind: "capsule", a: [0.03, SH + 0.005, -0.05], b: [0.17, SH - 0.055, -0.05], r: 0.052, part: "clothes", far: true },
+  // Upper back between the shoulder blades.
+  { kind: "sphere", c: [0, SH - 0.14, -0.075], r: 0.15, scale: [1.2, 0.95, 0.68], part: "clothes" },
+  // Collar around the base of the neck.
+  { kind: "capsule", a: [-0.028, SH + 0.034, -0.046], b: [0.028, SH + 0.034, -0.046], r: 0.04, scale: [1, 0.7, 1], part: "clothes" },
   // Arms: upper arm down to the elbow, forearm forward onto the lap.
-  { kind: "capsule", a: [-0.195, SH - 0.07, -0.05], b: [-0.215, SH - 0.33, 0.02], r: 0.045, part: "clothes" },
-  { kind: "capsule", a: [0.195, SH - 0.07, -0.05], b: [0.215, SH - 0.33, 0.02], r: 0.045, part: "clothes" },
-  { kind: "capsule", a: [-0.215, SH - 0.33, 0.02], b: [-0.15, 0.11, 0.25], r: 0.04, part: "clothes" },
-  { kind: "capsule", a: [0.215, SH - 0.33, 0.02], b: [0.15, 0.11, 0.25], r: 0.04, part: "clothes" },
+  { kind: "capsule", a: [-0.19, SH - 0.075, -0.05], b: [-0.22, SH - 0.32, 0.01], r: 0.05, part: "clothes" },
+  { kind: "capsule", a: [0.19, SH - 0.075, -0.05], b: [0.22, SH - 0.32, 0.01], r: 0.05, part: "clothes" },
+  { kind: "capsule", a: [-0.22, SH - 0.32, 0.01], b: [-0.13, 0.13, 0.24], r: 0.04, part: "clothes" },
+  { kind: "capsule", a: [0.22, SH - 0.32, 0.01], b: [0.13, 0.13, 0.24], r: 0.04, part: "clothes" },
   // Thighs on the pan, shins down to the floor in front of the seat.
   { kind: "capsule", a: [-0.09, 0.07, -0.02], b: [-0.1, 0.08, 0.4], r: 0.075, part: "trousers", far: true },
   { kind: "capsule", a: [0.09, 0.07, -0.02], b: [0.1, 0.08, 0.4], r: 0.075, part: "trousers", far: true },
   { kind: "capsule", a: [-0.1, 0.06, 0.42], b: [-0.1, -0.4, 0.45], r: 0.055, part: "trousers" },
   { kind: "capsule", a: [0.1, 0.06, 0.42], b: [0.1, -0.4, 0.45], r: 0.055, part: "trousers" },
-  // Neck and head.
-  // Short, sturdy neck: from inside the torso top to just inside the head.
-  { kind: "capsule", a: [0, SH - 0.01, -0.035], b: [0, HEAD_UP - 0.085, -0.012], r: 0.052, part: "skin" },
+  // Hands on the lap.
+  { kind: "sphere", c: [-0.09, 0.145, 0.29], r: 0.045, scale: [1, 0.7, 1.1], part: "skin" },
+  { kind: "sphere", c: [0.09, 0.145, 0.29], r: 0.045, scale: [1, 0.7, 1.1], part: "skin" },
+  // Neck: from inside the torso top to inside the skull.
+  { kind: "capsule", a: [0, SH - 0.01, -0.038], b: [0, HEAD_UP - 0.06, -0.018], r: 0.05, part: "skin" },
+  // Head: skull, jaw, ears and nose.
   { kind: "sphere", c: [0, HEAD_UP, 0], r: HEAD_RADIUS, scale: HEAD_SCALE, part: "skin", far: true },
+  { kind: "sphere", c: [0, HEAD_UP - 0.052, 0.024], r: 0.068, scale: [0.86, 0.95, 1], part: "skin" },
+  { kind: "sphere", c: [-0.083, HEAD_UP - 0.014, -0.004], r: 0.03, scale: [0.36, 1, 0.62], part: "skin" },
+  { kind: "sphere", c: [0.083, HEAD_UP - 0.014, -0.004], r: 0.03, scale: [0.36, 1, 0.62], part: "skin" },
+  { kind: "sphere", c: [0, HEAD_UP - 0.022, 0.1], r: 0.016, scale: [0.8, 1.2, 1], part: "skin" },
 ];
 
-/** Short hair: a slightly larger ellipsoid shifted up and back, so it shows on top and at the back only. */
-const SHORT_HAIR: Primitive = {
-  kind: "sphere",
-  c: [0, HEAD_UP + 0.016, -0.014],
-  r: HEAD_RADIUS * 1.04,
-  scale: [0.92, 1.05, 1.02],
-  part: "hair",
-  far: true,
-};
-/** Long hair: short hair plus a soft volume behind the head, ending just above the shoulders. */
-const LONG_HAIR: Primitive = {
-  kind: "capsule",
-  a: [0, HEAD_UP - 0.005, -0.045],
-  b: [0, SH + 0.07, -0.07],
-  r: 0.062,
-  scale: [1.2, 1, 0.75],
-  part: "hair",
-  far: true,
+/**
+ * Hair on the skull: an ellipsoid `thick` meters larger than the skull,
+ * shifted up and back so that it leaves the face free (the viewer cuts the
+ * hairline into it), plus the hair at the nape.
+ */
+function scalpHair(thick: number): Primitive[] {
+  const r = HEAD_RADIUS + thick;
+  return [
+    { kind: "sphere", c: [0, HEAD_UP + 0.006, -0.012], r, scale: [0.88, 1.06, 1.01], part: "hair", far: true },
+    { kind: "sphere", c: [0, HEAD_UP - 0.048, -0.046], r: 0.052 + thick * 0.6, scale: [1.2, 0.95, 0.8], part: "hair" },
+  ];
+}
+
+const HEADWEAR: Record<number, Primitive[]> = {
+  [HAIR.short]: scalpHair(0.011),
+  [HAIR.buzz]: scalpHair(0.003),
+  // Long: a soft volume behind the head that falls onto the upper back.
+  [HAIR.long]: [
+    ...scalpHair(0.013),
+    { kind: "capsule", a: [0, HEAD_UP - 0.01, -0.048], b: [0, SH + 0.0, -0.09], r: 0.062, scale: [1.4, 1, 0.78], part: "hair", far: true },
+  ],
+  // Tied: close to the head, with a knot and a ponytail.
+  [HAIR.tied]: [
+    ...scalpHair(0.007),
+    { kind: "sphere", c: [0, HEAD_UP + 0.015, -0.115], r: 0.03, part: "hair", far: true },
+    { kind: "capsule", a: [0, HEAD_UP + 0.002, -0.136], b: [0, HEAD_UP - 0.15, -0.122], r: 0.026, scale: [1.15, 1, 0.9], part: "hair" },
+  ],
+  // Headscarf: around the head and neck, spreading onto the shoulders.
+  [HAIR.scarf]: [
+    { kind: "sphere", c: [0, HEAD_UP + 0.004, -0.013], r: 0.107, scale: [0.9, 1.05, 1.02], part: "cover", far: true },
+    { kind: "capsule", a: [0, HEAD_UP - 0.06, -0.03], b: [0, SH + 0.04, -0.046], r: 0.074, scale: [1.15, 1, 1], part: "cover", far: true },
+    { kind: "sphere", c: [0, SH + 0.0, -0.05], r: 0.12, scale: [1.25, 0.55, 0.95], part: "cover" },
+  ],
+  // Baseball cap over short hair, visor to the front.
+  [HAIR.cap]: [
+    { kind: "sphere", c: [0, HEAD_UP + 0.026, -0.006], r: 0.104, scale: [0.9, 0.86, 1.04], part: "cover", far: true },
+    { kind: "sphere", c: [0, HEAD_UP + 0.03, 0.115], r: 0.075, scale: [0.95, 0.11, 0.95], part: "cover" },
+    ...scalpHair(0.006),
+  ],
 };
 
-/** Body primitives for a hair style (0 short, 1 long, 2 none), in the local frame at REFERENCE_STATURE. */
+/** Body and headwear primitives for a head style (HAIR), in the local frame at REFERENCE_STATURE. */
 export function bodyPrimitives(hairStyle: number): Primitive[] {
-  if (hairStyle === 2) return BODY;
-  if (hairStyle === 1) return [...BODY, SHORT_HAIR, LONG_HAIR];
-  return [...BODY, SHORT_HAIR];
+  return PRIMITIVES[hairStyle] ?? PRIMITIVES[HAIR.short];
 }
+const PRIMITIVES: Record<number, Primitive[]> = Object.fromEntries(HAIR_STYLES.map((h) => [h, [...BODY, ...HEADWEAR[h]]]));
 
 /** Bounding sphere of every body primitive in the local frame (for fast ray rejection). */
 export const BODY_BOUNDS = { c: [0, 0.2, 0.15] as Vec3, r: 0.85 };

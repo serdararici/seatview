@@ -10,10 +10,10 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { type Person, placementOf } from "@/engine/audience";
+import { HAIR_STYLES, type Person, placementOf } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
 import { colors } from "@/theme";
-import { personGeometry } from "./Audience";
+import { personGeometry } from "./personGeometry";
 import { shellSeatGeometry } from "./seatGeometry";
 
 /** Outline width in CSS px: hover, and the pulse of a chosen seat (from → to). */
@@ -95,7 +95,7 @@ export default function SeatHighlight({ seats, people, index, tone }: Props) {
     m.computeVertexNormals();
     return m;
   }, []);
-  const bodyGeos = useMemo(() => [0, 1, 2].map((h) => personGeometry(h)), []);
+  const bodyGeos = useMemo(() => HAIR_STYLES.map((h) => personGeometry(h)), []);
   useEffect(
     () => () => {
       material.dispose();

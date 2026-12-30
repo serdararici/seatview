@@ -243,6 +243,25 @@ export interface ScatterArea {
   seed: number;
 }
 
+export const PERFORMER_ROLES = ["singer", "guitar", "keys", "drums"] as const;
+export const GEAR_KINDS = ["drums", "keys", "amp", "monitor", "mic", "sub", "array"] as const;
+
+/** Stand-in performer: position [x, z] on the stage and turn (radians from +z toward +x). */
+export interface PerformerConfig {
+  position: Vec2;
+  yaw: number;
+  role: (typeof PERFORMER_ROLES)[number];
+}
+
+/** One piece of stage equipment. */
+export interface StageGearConfig {
+  kind: (typeof GEAR_KINDS)[number];
+  position: Vec2;
+  yaw: number;
+  /** Height above the stage floor (hanging arrays: their top), in meters. */
+  up: number;
+}
+
 export interface SceneryConfig {
   stageRoof: StageRoofConfig;
   /** Round black roof columns: radius and ground positions [x, z]. */
@@ -251,8 +270,10 @@ export interface SceneryConfig {
   /** Stone wall at the back of the stage. */
   backWall: { z: number; width: number; height: number; thickness: number };
   screens: ScreenConfig[];
-  /** Stand-in performers on the stage floor for scale, positions [x, z]. */
-  performers: Vec2[];
+  /** Stand-in performers on the stage, for scale. */
+  performers: PerformerConfig[];
+  /** Instruments, speakers and monitors on the stage. */
+  stageGear: StageGearConfig[];
   colonnade: ColonnadeConfig;
   /** Clipped hedge in front of the walkway wall, in meters. */
   hedge: { depth: number; heightAboveUpper: number };

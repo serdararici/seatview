@@ -11,6 +11,16 @@ export interface QualitySettings {
   shadowMap: number;
   /** Bloom and post-processing. */
   postprocessing: boolean;
+  /** Real surface textures (about 1.6 MB), worn seats with painted numbers. */
+  textures: boolean;
+  /** Reflections from the surroundings. */
+  environment: boolean;
+  /** Ambient occlusion: soft darkening in corners and between people. */
+  occlusion: boolean;
+  /** Leaf cards per tree crown. */
+  leafCards: number;
+  /** Radius around the seat with the smooth, coarser people, in meters (0 = none). */
+  midRadius: number;
   /** Share of trees and city blocks drawn. */
   treeShare: number;
   cityShare: number;
@@ -23,9 +33,9 @@ export interface QualitySettings {
 }
 
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low: { dpr: [1, 1], shadowMap: 0, postprocessing: false, treeShare: 0.4, cityShare: 0.5, seatDetail: 4, beams: false, treeShadows: false },
-  medium: { dpr: [1, 1.5], shadowMap: 1024, postprocessing: true, treeShare: 0.7, cityShare: 0.8, seatDetail: 6, beams: true, treeShadows: false },
-  high: { dpr: [1, 2], shadowMap: 2048, postprocessing: true, treeShare: 1, cityShare: 1, seatDetail: 8, beams: true, treeShadows: true },
+  low: { dpr: [1, 1], shadowMap: 0, postprocessing: false, textures: false, environment: false, occlusion: false, leafCards: 22, midRadius: 0, treeShare: 0.4, cityShare: 0.5, seatDetail: 4, beams: false, treeShadows: false },
+  medium: { dpr: [1, 1.5], shadowMap: 1024, postprocessing: true, textures: true, environment: true, occlusion: false, leafCards: 60, midRadius: 5, treeShare: 0.7, cityShare: 0.8, seatDetail: 6, beams: true, treeShadows: false },
+  high: { dpr: [1, 2], shadowMap: 2048, postprocessing: true, textures: true, environment: true, occlusion: true, leafCards: 120, midRadius: 7, treeShare: 1, cityShare: 1, seatDetail: 8, beams: true, treeShadows: true },
 };
 
 const ORDER: Quality[] = ["low", "medium", "high"];

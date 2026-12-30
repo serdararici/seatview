@@ -22,6 +22,7 @@ import { colors, type LightMode, scenePalettes } from "@/theme";
 import { boothParts } from "./boothGeometry";
 import { circleOutline, flatShape, mergePrisms } from "./geometry";
 import { stoneGrainTexture } from "./scenery/textures";
+import { boxUvMeters, useSurface } from "./surfaces";
 
 /** Visible on the default layer and on the sight-line mask layer (2). */
 const OCCLUDER_MASK = (1 << 0) | (1 << 2);
@@ -29,7 +30,7 @@ const OCCLUDER_MASK = (1 << 0) | (1 << 2);
 /** The ground inside the bowl sits this far below y = 0 so solid bottoms never z-fight with it. */
 const GROUND_Y = -0.01;
 
-export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: LightMode }) {
+export default function VenueModel({ venue, mode, textures }: { venue: VenueConfig; mode: LightMode; textures: boolean }) {
   const geo = useMemo(() => buildVenueGeometry(venue), [venue]);
   const grain = useMemo(() => {
     const t = stoneGrainTexture();
@@ -49,20 +50,27 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
 
   const stage = stageBox(venue);
   const palette = scenePalettes[mode];
+  const steps = useSurface("steps", 3.1, textures);
+  const concrete = useSurface("concrete", 3.7, textures);
+  const wood = useSurface("wood", 2.2, textures);
+  // A material gets a new key when its maps arrive: maps change the shader.
+  const k = steps && concrete && wood ? "maps" : "plain";
 
   return (
     <group>
       <mesh geometry={geo.ground} receiveShadow>
-        <meshStandardMaterial color={palette.paving} roughness={0.95} />
+        <meshStandardMaterial key={k} color={palette.paving} roughness={0.95} {...steps} />
       </mesh>
 
       {geo.apron && (
         <mesh geometry={geo.apron} receiveShadow>
           {/* Flat on y = 0 just above the ground: polygonOffset keeps it from z-fighting. */}
           <meshStandardMaterial
+            key={k}
             color={colors.apron}
             map={grain}
             roughness={0.9}
+            {...concrete}
             polygonOffset
             polygonOffsetFactor={-1}
             polygonOffsetUnits={-1}
@@ -79,28 +87,28 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
 
       {/* Stage: wooden floor on a dark base. */}
       <mesh position={[(stage.minX + stage.maxX) / 2, stage.height / 2, (stage.minZ + stage.maxZ) / 2]} receiveShadow castShadow>
-        <boxGeometry args={[stage.maxX - stage.minX, stage.height, stage.maxZ - stage.minZ]} />
-        <meshStandardMaterial color={colors.stage} roughness={0.7} />
+        <primitive object={geo.stage} attach="geometry" />
+        <meshStandardMaterial key={k} color={wood ? colors.stageWood : colors.stage} roughness={0.7} {...wood} />
       </mesh>
 
       {geo.terrace && (
         <mesh geometry={geo.terrace} receiveShadow>
-          <meshStandardMaterial color={colors.terrace} map={grain} roughness={0.92} />
+          <meshStandardMaterial key={k} color={colors.terrace} map={grain} roughness={0.92} {...steps} />
         </mesh>
       )}
       {geo.stairs && (
         <mesh geometry={geo.stairs} receiveShadow>
-          <meshStandardMaterial color={colors.stairs} map={grain} roughness={0.9} />
+          <meshStandardMaterial key={k} color={colors.stairs} map={grain} roughness={0.9} {...steps} />
         </mesh>
       )}
       {geo.walkway && (
         <mesh geometry={geo.walkway} receiveShadow>
-          <meshStandardMaterial color={colors.walkway} map={grain} roughness={0.92} />
+          <meshStandardMaterial key={k} color={colors.walkway} map={grain} roughness={0.92} {...concrete} />
         </mesh>
       )}
       {geo.wall && (
         <mesh geometry={geo.wall} receiveShadow castShadow layers-mask={OCCLUDER_MASK}>
-          <meshStandardMaterial color={colors.wall} map={grain} roughness={0.9} />
+          <meshStandardMaterial key={k} color={colors.wall} map={grain} roughness={0.9} {...steps} />
         </mesh>
       )}
       {geo.hedge && (
@@ -110,7 +118,7 @@ export default function VenueModel({ venue, mode }: { venue: VenueConfig; mode: 
       )}
       {geo.booth.body && (
         <mesh geometry={geo.booth.body} receiveShadow castShadow layers-mask={OCCLUDER_MASK}>
-          <meshStandardMaterial color={colors.booth} map={grain} roughness={0.85} />
+          <meshStandardMaterial key={k} color={colors.booth} map={grain} roughness={0.85} {...concrete} />
         </mesh>
       )}
       {geo.booth.opening && (
@@ -140,8 +148,10 @@ function buildVenueGeometry(venue: VenueConfig) {
   const apron = apronOutline(venue);
   const pitDepth = venue.structures.orchestraPit?.depth ?? 0;
   const booth = boothPrism(venue);
+  const box = stageBox(venue);
 
   return {
+    stage: boxUvMeters(new THREE.BoxGeometry(box.maxX - box.minX, box.height, box.maxZ - box.minZ)),
     // Ground inside the bowl, up to where the terrain (with its hillside) starts.
     // Same 256 segments as the terrain's inner ring, so the edges coincide exactly.
     ground: flatShape(circleOutline(outerBackRadius(venue), 256), pit, GROUND_Y),

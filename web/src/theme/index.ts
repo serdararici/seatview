@@ -39,12 +39,14 @@ export const colors = {
   boothOpening: "#15191d", // dark front opening of the booth
   boothDesk: "#3b3f44", // desks inside the booth
   stage: "#2b2826", // black-painted stage floor
+  stageWood: "#4a4038", // stage floor where the wood texture is loaded (it darkens the color)
   seatHover: "#9cc4ff", // light blue: reads as "this one" on the blue shells
   seatSelected: "#E0342B", // = paint: the chosen seat wears the row-number red
   contactShadow: "#0b0a09", // soft shadow under each seat
   hedge: "#2f4a2a", // clipped hedge along the walkway
   endBlock: "#e4ddd0", // painted stone blocks at the aisle ends
   rowNumber: "#b3261e", // painted row numbers on the end blocks
+  seatNumber: "#eef1f2", // painted seat numbers on the seat backs
   column: "#141414", // black round roof columns and truss
   backWall: "#c4bdb0", // grey-beige stone at the back of the stage
   colonnade: "#ddd5c6", // light stone colonnade behind the last row
@@ -92,12 +94,15 @@ export const touchTarget = 44;
  */
 export const crowdPalette = {
   // Natural evening clothes and hair (no saturated toy colors).
-  clothes: ["#2b3a55", "#6b2a2a", "#e2ddd3", "#3c5a3a", "#1f1f22", "#8a6a45", "#5b6f8f", "#9c4a5a", "#c9b37a", "#55506a"],
+  clothes: ["#262d3b", "#3d2626", "#a8a49b", "#2c352c", "#17181a", "#54473a", "#434c5a", "#4f3a40", "#7d7463", "#33323b"],
   hair: ["#16110d", "#2b1d14", "#4a3222", "#6e5136", "#8f8a84"],
   skin: ["#f0c9a8", "#d9a77f", "#b07c56", "#7d5238"],
-  trousers: ["#1d2330", "#2c2a28", "#3d4a5c", "#5a5248"],
+  trousers: ["#181c25", "#211f1e", "#2b3340", "#3b3630"],
+  scarves: ["#8d857a", "#3a3f4b", "#6a5a55", "#b0a89a", "#2a2b2e", "#5d6660"],
+  caps: ["#33363c", "#33415a", "#5b2f2f", "#77705f"],
+  underCap: "#4a3a2e", // hair seen below a cap
   /** Shirts of the stand-in performers on stage. */
-  performerShirts: ["#c9c3b8", "#8a2b2b", "#2f4f7a", "#d8b45a", "#4a6b4a"],
+  performerShirts: ["#8b857a", "#5f2626", "#2c405c", "#3a3a3e", "#5c4c38"],
 } as const;
 
 /**
@@ -108,24 +113,31 @@ export const scenePalettes = {
   evening: {
     skyTop: "#050914",
     skyHorizon: "#1d2b52",
-    horizonGlow: "#5a3d6b", // last light and city glow near the horizon
+    horizonGlow: "#43355c", // last light and city glow near the horizon
     fog: "#121a33",
     hemiSky: "#8396d4",
     hemiGround: "#3b342c",
-    hemiIntensity: 1.5,
+    hemiIntensity: 0.78,
     moon: "#b4c3ff", // cool key light from behind the audience (keeps seat color readable)
-    moonIntensity: 1.1,
+    moonIntensity: 0.5,
     grass: "#1f2a1c",
     paving: "#6d665c",
     road: "#2c2c2e",
-    tree: "#3a5a33",
+    tree: "#6d8a52",
+    treeWarm: "#96935a", // lighter, yellower crowns mixed in
     treeTrunk: "#3a2e22",
     facade: "#2a2e38",
     window: "#ffcf8a", // warm lit windows
     windowLitShare: 0.22,
     lamp: "#ffc27a",
     stageLights: ["#ff3fb4", "#3f7bff", "#ffb347", "#9d4dff"],
-    screen: 1.6, // emissive strength of the LED screens
+    stageWhite: "#fff0dc", // the stage light on the audience is mostly this, tinted by the show colors
+    stageGlow: 7, // strength of the stage light on the audience
+    crowd: 0.72, // share of the other light that reaches the people
+    lampWash: "#d99a55", // lamp light on the back wall of the colonnade
+    phone: "#b9d3ff", // lit phone screens
+    environment: 0.5, // strength of the reflections
+    screen: 1.25, // emissive strength of the LED screens
     exposure: 1.2, // lifts the dark seats without washing out the night
   },
   day: {
@@ -135,20 +147,27 @@ export const scenePalettes = {
     fog: "#c6d8ea",
     hemiSky: "#cfe3ff",
     hemiGround: "#6b6152",
-    hemiIntensity: 0.9,
+    hemiIntensity: 0.6,
     sun: "#fff4e0",
     sunIntensity: 2.6,
     grass: "#4f7a3a",
     paving: "#bdb4a5",
     road: "#5d5c5a",
-    tree: "#3f6b2e",
+    tree: "#4f7a36",
+    treeWarm: "#8b9a4a",
     treeTrunk: "#5a4632",
     facade: "#c9c4ba",
     window: "#3c4a5c",
     windowLitShare: 0,
     lamp: "#fff1d6",
     stageLights: ["#ffffff"],
-    screen: 0.9,
+    stageWhite: "#ffffff",
+    stageGlow: 0,
+    crowd: 1,
+    lampWash: "#000000",
+    phone: "#000000",
+    environment: 0.45,
+    screen: 0.7,
     exposure: 1.0,
   },
 } as const;

@@ -2,13 +2,29 @@
 // its contact shadow.
 
 import * as THREE from "three";
-import { seatShellTriangles } from "@/engine/seatShell";
+import { BACK_LEAN, seatShellTriangles } from "@/engine/seatShell";
 
-/** Flat-shaded seat in the seat's local frame; `detail` = arc segments of the back. */
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
+/**
+ * Seat in the seat's local frame; `detail` = arc segments of the back. The
+ * boxes are flat shaded, the curved back smooth (its triangles come last).
+ */
 export function shellSeatGeometry(detail: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(seatShellTriangles(detail).flat(2), 3));
   g.computeVertexNormals();
+  const p = g.getAttribute("position");
+  const n = g.getAttribute("normal");
+  const v = new THREE.Vector3();
+  for (let i = p.count - detail * 6; i < p.count; i++) {
+    // Toward the axis of the back's cylinder (0.13 m in front of the seat center at pan height, leaning back).
+    const lean = (p.getY(i) - 0.47) * Math.tan(BACK_LEAN);
+    v.set(-p.getX(i), 0, 0.13 + lean - p.getZ(i)).normalize().applyAxisAngle(X_AXIS, BACK_LEAN);
+    // Same side as the flat normal, so front and back faces stay as they were.
+    if (v.x * n.getX(i) + v.y * n.getY(i) + v.z * n.getZ(i) < 0) v.negate();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
   return g;
 }
 

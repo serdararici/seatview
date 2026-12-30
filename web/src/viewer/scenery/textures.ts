@@ -1,5 +1,6 @@
-// Procedural textures drawn on a canvas at runtime. No image files, no
-// downloaded assets: every pattern here is generated from code.
+// Procedural textures drawn on a canvas at runtime (no image files). The real
+// surface textures of stone, concrete, metal and wood are in ../surfaces.ts;
+// the stone and rib patterns here stand in for them on weak devices.
 
 import * as THREE from "three";
 import { rng } from "@/engine/layout/scenery";
@@ -90,40 +91,89 @@ export function roofRibTexture(): THREE.CanvasTexture {
   return toTexture(c);
 }
 
-/**
- * Abstract LED screen content: soft colored light blobs and scan lines. No
- * logos, text or people — just stage-show color.
- */
-export function screenTexture(seed: number): THREE.CanvasTexture {
-  const [c, g] = canvas(256, 150);
-  const r = rng(seed);
-  g.fillStyle = "#0a0716";
-  g.fillRect(0, 0, 256, 150);
-  const hues = [320, 220, 280, 30];
-  for (let i = 0; i < 6; i++) {
-    const x = r() * 256;
-    const y = r() * 150;
-    const rad = 40 + r() * 70;
-    const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-    const hue = hues[i % hues.length];
-    grad.addColorStop(0, `hsla(${hue}, 90%, 62%, 0.9)`);
-    grad.addColorStop(1, `hsla(${hue}, 90%, 40%, 0)`);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 256, 150);
+/** A cluster of leaves on a transparent card (near-white greens: the tree color tints it). */
+export function leafTexture(): THREE.DataTexture {
+  const S = 256;
+  const [, g] = canvas(S, S);
+  const r = rng(77);
+  g.clearRect(0, 0, S, S);
+  for (let i = 0; i < 240; i++) {
+    // Denser in the middle, loose at the edge.
+    const a = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * S * 0.43;
+    const len = 22 + r() * 17;
+    const shade = 120 + (i / 240) * 90 + r() * 45; // later leaves lie on top and catch more light
+    g.save();
+    g.translate(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d);
+    g.rotate(a + (r() - 0.5) * 2.4);
+    g.fillStyle = `rgb(${shade * 0.94},${shade},${shade * 0.82})`;
+    g.beginPath();
+    g.moveTo(-len / 2, 0);
+    g.quadraticCurveTo(0, -len * 0.36, len / 2, 0);
+    g.quadraticCurveTo(0, len * 0.36, -len / 2, 0);
+    g.fill();
+    g.strokeStyle = `rgba(40,50,30,0.25)`;
+    g.beginPath();
+    g.moveTo(-len / 2, 0);
+    g.lineTo(len / 2, 0);
+    g.stroke();
+    g.restore();
   }
-  g.fillStyle = "rgba(0,0,0,0.18)";
-  for (let y = 0; y < 150; y += 3) g.fillRect(0, y, 256, 1);
+  // Fill the transparent pixels with leaf color, so small mip levels do not get dark edges.
+  const img = g.getImageData(0, 0, S, S);
+  for (let i = 0; i < img.data.length; i += 4) {
+    if (img.data[i + 3] < 8) {
+      img.data[i] = 150;
+      img.data[i + 1] = 165;
+      img.data[i + 2] = 130;
+    }
+  }
+  const t = new THREE.DataTexture(new Uint8Array(img.data.buffer), S, S);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Soft round glow (white, fading out) for lamp halos and haze. */
+export function glowTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(128, 128);
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.18, "rgba(255,255,255,0.42)");
+  grad.addColorStop(0.5, "rgba(255,255,255,0.1)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
   return toTexture(c, false);
 }
 
-/** Columns and rows of the row-number atlas. */
-export const NUMBER_ATLAS_GRID: [number, number] = [8, 4];
+/** Lamp light on a wall: a bright scallop under each lamp, darker between. One tile = one lamp. */
+export function wallWashTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(128, 128);
+  g.fillStyle = "#2a2a2a";
+  g.fillRect(0, 0, 128, 128);
+  const grad = g.createRadialGradient(64, 6, 0, 64, 20, 100);
+  grad.addColorStop(0, "#ffffff");
+  grad.addColorStop(0.45, "#9a9a9a");
+  grad.addColorStop(1, "rgba(42,42,42,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return toTexture(c);
+}
+
+/** Columns and rows of the number atlas. */
+export const NUMBER_ATLAS_GRID: [number, number] = [8, 8];
 
 /**
- * Painted row numbers 1..32 in an 8 × 4 atlas (tile index = number − 1), red
- * paint on transparent stone, used as a decal on top of the aisle end blocks.
+ * Painted numbers 1..64 in an 8 × 8 atlas (tile index = number − 1) on
+ * transparent ground: red row numbers on the aisle end blocks, white seat
+ * numbers on the seat backs.
  */
-export function rowNumberAtlas(paint: string): THREE.CanvasTexture {
+export function numberAtlas(paint: string): THREE.CanvasTexture {
   const [cols, rows] = NUMBER_ATLAS_GRID;
   const tile = 64;
   const [c, g] = canvas(cols * tile, rows * tile);
@@ -138,9 +188,27 @@ export function rowNumberAtlas(paint: string): THREE.CanvasTexture {
     const y = Math.floor(i / cols) * tile + tile / 2;
     g.fillText(String(n), x, y + 2);
   }
+  // Paint worn off in small chips.
+  const r = rng(3);
+  g.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 5000; i++) g.fillRect(r() * c.width, r() * c.height, 1 + r() * 1.6, 1 + r() * 1.6);
   const t = toTexture(c, false);
   t.flipY = false;
   return t;
+}
+
+/** Lets each instance of a unit quad show its own atlas tile (instanced attribute `aTile`). */
+export function atlasTiles(material: THREE.MeshStandardMaterial): void {
+  const [cols, rows] = NUMBER_ATLAS_GRID;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float aTile;").replace(
+      "#include <uv_vertex>",
+      // Map the quad's 0..1 uv into the tile of this instance. The atlas is not
+      // flipped (row 0 at the top), so v is mirrored.
+      `#include <uv_vertex>
+      vMapUv = (vec2(uv.x, 1.0 - uv.y) + vec2(mod(aTile, ${cols}.0), floor(aTile / ${cols}.0))) / vec2(${cols}.0, ${rows}.0);`,
+    );
+  };
 }
 
 /** Sprinkles small light/dark dots to break up flat colors. */
