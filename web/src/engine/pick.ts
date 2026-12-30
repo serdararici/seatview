@@ -55,10 +55,17 @@ export function buildPickScene(venue: VenueConfig, seats: Seat[], people: Person
   const occupants: (Occupant | null)[] = seats.map(() => null);
   for (const p of people) {
     const o = occupantOf(seats[p.seatIndex], p);
-    if (drawnFar?.(p.seatIndex)) o.prims = o.prims.filter((q: Primitive) => q.far);
-    occupants[p.seatIndex] = o;
+    occupants[p.seatIndex] = drawnFar?.(p.seatIndex) ? farOccupant(o) : o;
   }
   return { venue, seats, occupants, occluders: staticOccluders(venue) };
+}
+
+const farOccupants = new WeakMap<Occupant, Occupant>();
+/** The same occupant with only the primitives that are drawn far away. */
+function farOccupant(o: Occupant): Occupant {
+  let far = farOccupants.get(o);
+  if (!far) farOccupants.set(o, (far = { ...o, prims: o.prims.filter((q: Primitive) => q.far) }));
+  return far;
 }
 
 export interface PickHit {

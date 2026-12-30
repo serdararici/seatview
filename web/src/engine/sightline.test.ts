@@ -21,6 +21,15 @@ describe("audience", () => {
     expect(audienceFor(seats, i, "empty")).toEqual([]);
   });
 
+  it("leaves the shared people as they are when someone tall sits in front", () => {
+    const i = seats.findIndex((_, k) => seatInFront(seats, k) !== null);
+    const front = seatInFront(seats, i)!;
+    const before = { ...personAt(seats[front], front) };
+    expect(audienceFor(seats, i, "tall").find((p) => p.seatIndex === front)!.tall).toBe(true);
+    expect(personAt(seats[front], front)).toEqual(before);
+    expect(audienceFor(seats, i, "full").every((p) => !p.tall)).toBe(true);
+  });
+
   it("puts one 1.95 m person directly in front in the tall mode", () => {
     const i = find("c", 5, 14);
     const front = seatInFront(seats, i)!;

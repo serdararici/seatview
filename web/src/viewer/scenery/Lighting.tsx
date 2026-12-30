@@ -7,7 +7,7 @@
 // - "day": sun from the venue's sun direction with soft shadows, bright sky light.
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { VenueConfig } from "@/engine/types";
 import { type LightMode, scenePalettes } from "@/theme";
@@ -47,6 +47,7 @@ export default function Lighting({ venue, mode, shadowMap }: Props) {
   });
 
   const shadows = mode === "day" && shadowMap > 0;
+  useStillShadows(shadows);
   const pos = sunDir.clone().multiplyScalar(SUN_DISTANCE).add(target.position);
 
   return (
@@ -75,4 +76,36 @@ export default function Lighting({ venue, mode, shadowMap }: Props) {
       />
     </>
   );
+}
+
+/** Frames between two looks at what casts shadows. */
+const CASTER_CHECK = 10;
+
+/**
+ * The sun stands still, so its shadow map is only drawn again when something
+ * that casts a shadow comes, goes or gets another shape (band, trees, a new
+ * light), not in every frame and every extra pass of a frame. The players
+ * sway by a few centimeters under the roof, out of the sun: that is left out.
+ */
+function useStillShadows(on: boolean) {
+  const last = useRef("");
+  const frame = useRef(0);
+  useFrame(({ gl, scene }) => {
+    gl.shadowMap.autoUpdate = !on;
+    if (!on) {
+      last.current = "";
+      frame.current = 0;
+      return;
+    }
+    if (frame.current++ % CASTER_CHECK !== 0) return;
+    let now = "";
+    scene.traverseVisible((o) => {
+      if (!o.castShadow) return;
+      const mesh = o as Partial<THREE.InstancedMesh>;
+      now += `${o.id}:${mesh.geometry?.id ?? ""}:${mesh.instanceMatrix?.version ?? ""} `;
+    });
+    if (now === last.current) return;
+    last.current = now;
+    gl.shadowMap.needsUpdate = true;
+  });
 }

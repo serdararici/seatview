@@ -72,9 +72,14 @@ function gaussian(r: () => number): number {
 /** Palette sizes the viewer provides (kept here so the engine picks valid indexes). */
 export const PALETTE_SIZES = { clothes: 10, hair: 5, skin: 4 } as const;
 
-/** The person a seat would hold, independent of the viewer's choice. */
+/** People already drawn: always the same per seat, and asked for at every seat change. */
+const drawn = new WeakMap<Seat, Person>();
+
+/** The person a seat would hold, independent of the viewer's choice. Shared: copy it to change something. */
 export function personAt(seat: Seat, seatIndex: number): Person {
-  return naturalHair(drawPerson(seat, seatIndex));
+  let p = drawn.get(seat);
+  if (p?.seatIndex !== seatIndex) drawn.set(seat, (p = naturalHair(drawPerson(seat, seatIndex))));
+  return p;
 }
 
 /** Cumulative shares of the head styles (estimates from the night photos). */
@@ -200,9 +205,14 @@ export function withHairInFrontOf(people: Person[], seats: Seat[], links: readon
       const aside = Math.abs(Math.atan2(x, z) - Math.atan2(v.position[0], v.position[2])) * r;
       return ahead > 0.3 && ahead < IN_FRONT.rows && aside < IN_FRONT.aside;
     });
-    return near ? { ...p, hairStyle: HAIR.buzz } : p;
+    if (!near) return p;
+    let short = shortHaired.get(p);
+    if (!short) shortHaired.set(p, (short = { ...p, hairStyle: HAIR.buzz }));
+    return short;
   });
 }
+/** The same person with very short hair, kept so that nobody looks new after a seat change. */
+const shortHaired = new WeakMap<Person, Person>();
 /** One row ahead, and the seats next to the one straight ahead, m. */
 const IN_FRONT = { rows: 1.4, aside: 0.85 };
 
@@ -223,10 +233,7 @@ export function audienceFor(seats: Seat[], viewerIndex: number | null, mode: Aud
   for (let i = 0; i < seats.length; i++) {
     if (i === viewerIndex) continue;
     const p = personAt(seats[i], i);
-    if (i === front) {
-      Object.assign(p, tallPerson(p));
-    }
-    out.push(p);
+    out.push(i === front ? tallPerson(p) : p);
   }
   return out;
 }

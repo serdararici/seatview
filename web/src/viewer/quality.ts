@@ -44,6 +44,15 @@ export function lowerQuality(q: Quality): Quality {
   return ORDER[Math.max(0, ORDER.indexOf(q) - 1)];
 }
 
+/** Pixel ratios the high tier tries before it gives up a tier: only the buffers change, nothing is rebuilt. */
+const RATIO_STEPS = [1.5, 1];
+
+/** The next lower pixel ratio, or null when there is none left (then the tier goes down). */
+export function lowerRatio(q: Quality, current: number): number | null {
+  if (q !== "high") return null;
+  return RATIO_STEPS.find((r) => r < current) ?? null;
+}
+
 /** Forced tier from the URL, if any. */
 export function qualityFromUrl(): Quality | null {
   if (typeof window === "undefined") return null;

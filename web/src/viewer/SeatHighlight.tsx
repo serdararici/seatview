@@ -14,6 +14,7 @@ import { HAIR_STYLES, type Person, placementOf } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
 import { colors } from "@/theme";
 import { personGeometry } from "./people/plain";
+import { compileQuietly } from "./compile";
 import { shellSeatGeometry } from "./seatGeometry";
 
 /** Outline width in CSS px: hover, and the pulse of a chosen seat (from → to). */
@@ -61,9 +62,16 @@ interface Props {
   /** Seat to outline, or null. */
   index: number | null;
   tone: "hover" | "chosen";
+  /** The scene has all its parts: compile the shader now, not at the first hover. */
+  complete: boolean;
+  /** Post-processing is on (for compiling). */
+  buffered: boolean;
 }
 
-export default function SeatHighlight({ seats, people, index, tone }: Props) {
+export default function SeatHighlight({ seats, people, index, tone, complete, buffered }: Props) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const group = useRef<THREE.Group>(null);
   const started = useRef(0);
@@ -104,6 +112,10 @@ export default function SeatHighlight({ seats, people, index, tone }: Props) {
     },
     [material, seatGeo, bodyGeos],
   );
+
+  useEffect(() => {
+    if (complete && group.current) compileQuietly(gl, group.current, camera, scene, buffered);
+  }, [complete, buffered, gl, camera, scene]);
 
   const person = index === null ? undefined : people.find((p) => p.seatIndex === index);
 

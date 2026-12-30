@@ -55,7 +55,7 @@ import {
   type View,
 } from "./navigation";
 import { blockPose, CAMERA_FOV, overviewPose, seatPose, topDownPose } from "./poses";
-import { detectQuality, lowerQuality, QUALITY, type Quality, qualityFromUrl } from "./quality";
+import { detectQuality, lowerQuality, lowerRatio, QUALITY, type Quality, qualityFromUrl } from "./quality";
 import PickProbe from "./PickProbe";
 import Poster, { type LoadStep } from "./Poster";
 import Precompile from "./Precompile";
@@ -109,6 +109,8 @@ export default function SeatScene({ venue, seats, images }: Props) {
   const depth = useRef(0);
   const [light, setLight] = useState<LightMode>("evening");
   const [quality, setQuality] = useState<Quality>("high");
+  // Highest pixel ratio, lowered first when the frame rate stays low.
+  const [ratioCap, setRatioCap] = useState(Infinity);
   // Start-up, step by step. The scene waits for the quality guess, so weak
   // devices never load what they do not need; frames are drawn once all
   // shaders are compiled (see Precompile).
@@ -143,6 +145,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
   const seat = view === "seat" && selected !== null ? seats[selected] : null;
   const block = blockId ? (venue.blocks.find((b) => b.id === blockId) ?? null) : null;
   const q = QUALITY[quality];
+  const dpr = useMemo<[number, number]>(() => [q.dpr[0], Math.min(q.dpr[1], ratioCap)], [q, ratioCap]);
 
   // Camera motion ("Kamera geçişi"): on unless the user turned it off.
   const [savedMotion, setSavedMotion] = useState<boolean | null>(null);
@@ -362,7 +365,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
         data-canvas
         role="group"
         camera={{ fov: CAMERA_FOV, near: 0.1, far: 4000 }}
-        dpr={q.dpr}
+        dpr={dpr}
         frameloop={compiled && !capture ? "always" : "never"}
         shadows={q.shadowMap > 0 ? "soft" : false}
         aria-label={`${venue.name} 3B görünümü`}
@@ -376,11 +379,15 @@ export default function SeatScene({ venue, seats, images }: Props) {
             another tier needs other shaders, and compiling them twice doubles the wait. */}
         {measured && (
           <Suspense fallback={null}>
-            {/* Step down a tier when the frame rate stays low (not when forced by the URL). */}
+            {/* When the frame rate stays low: fewer pixels first, then a lower tier, which
+                rebuilds parts of the scene (not when the tier is forced by the URL). */}
             <PerformanceMonitor
-              flipflops={2}
+              flipflops={4}
               onDecline={() => {
-                if (!qualityFromUrl()) setQuality((x) => lowerQuality(x));
+                if (qualityFromUrl()) return;
+                const less = lowerRatio(quality, Math.min(window.devicePixelRatio, dpr[1]));
+                if (less !== null) setRatioCap(less);
+                else setQuality(lowerQuality(quality));
               }}
             />
             <Sky mode={light} />
@@ -403,7 +410,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
             />
             <Audience seats={seats} people={people} nearCenters={nearCenters} quality={quality} midRadius={q.midRadius} mode={light} detailed={live} buffered={q.postprocessing} animate={animate} />
             <SeatPicker scene={pickScene} ignore={seat ? selected : null} onHover={onHover} onPick={pickSeatIndex} />
-            <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} />
+            <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} complete={complete} buffered={q.postprocessing} />
             <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} edge={view === "block"} />
             <ViewCamera
               venue={venue}

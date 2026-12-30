@@ -169,14 +169,22 @@ export interface Occupant {
   bound: { c: Vec3; r: number };
 }
 
+/** Occupants already worked out; people are shared objects too (personAt). */
+const occupants = new WeakMap<Person, { seat: Seat; occupant: Occupant }>();
+
+/** The occluder of person `p` on `seat`. Shared: do not change it. */
 export function occupantOf(seat: Seat, p: Person): Occupant {
+  const known = occupants.get(p);
+  if (known?.seat === seat) return known.occupant;
   const placement = placementOf(seat, p);
-  return {
+  const occupant: Occupant = {
     placement,
     prims: bodyPrimitives(p),
     tall: p.tall,
     bound: { c: toWorld(placement, BODY_BOUNDS.c), r: BODY_BOUNDS.r * placement.scale },
   };
+  occupants.set(p, { seat, occupant });
+  return occupant;
 }
 
 /**

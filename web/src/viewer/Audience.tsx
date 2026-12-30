@@ -26,6 +26,20 @@ export function isNearSeat(seats: Seat[], centers: number[], seatIndex: number, 
   });
 }
 
+const seatedPeople = new WeakMap<Person, { versions: ReturnType<typeof assignVersions>; person: SeatedPerson }>();
+/**
+ * What the people module needs to know about a person. One object per person as
+ * long as the seats stay: thousands of people are the same after a seat change,
+ * and SeatedPeople keeps their matrices.
+ */
+function seatedPerson(look: Person, seats: Seat[], versions: ReturnType<typeof assignVersions>): SeatedPerson {
+  const known = seatedPeople.get(look);
+  if (known?.versions === versions) return known.person;
+  const person = { id: look.seatIndex, look, place: placementOf(seats[look.seatIndex], look), version: versions[look.seatIndex] };
+  seatedPeople.set(look, { versions, person });
+  return person;
+}
+
 interface Props {
   seats: Seat[];
   /** Seated people (engine/audience.ts audienceFor; computed by the parent, which also uses them for click targets). */
@@ -52,10 +66,7 @@ export default function Audience({ seats, people, nearCenters, midRadius, ...res
       ),
     [seats],
   );
-  const seated = useMemo<SeatedPerson[]>(
-    () => people.map((look) => ({ id: look.seatIndex, look, place: placementOf(seats[look.seatIndex], look), version: versions[look.seatIndex] })),
-    [people, seats, versions],
-  );
+  const seated = useMemo(() => people.map((look) => seatedPerson(look, seats, versions)), [people, seats, versions]);
   const focus = useMemo(() => nearCenters.map((i) => seats[i].position), [nearCenters, seats]);
   const radius = useMemo(() => ({ near: NEAR_RADIUS, mid: midRadius }), [midRadius]);
   return <SeatedPeople people={seated} focus={focus} radius={radius} {...rest} />;
