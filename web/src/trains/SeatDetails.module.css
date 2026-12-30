@@ -1,0 +1,133 @@
+.card {
+  position: fixed;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 55svh;
+  overflow-y: auto;
+  padding: var(--space-md) var(--page-side) calc(var(--space-md) + env(safe-area-inset-bottom));
+  border-top: 3px solid var(--color-ink);
+  background: var(--color-limestone);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-xl);
+  color: var(--color-muted);
+  font: 500 0.9375rem/1 var(--font-body);
+}
+
+.num {
+  color: var(--color-paint);
+  font: 800 2.75rem/1 var(--font-numeral);
+}
+
+.facts {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-sm);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+}
+
+.facts dt {
+  color: var(--color-muted);
+}
+
+.facts dd {
+  font-weight: 600;
+}
+
+.note {
+  margin-top: var(--space-sm);
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.actions button {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-xl);
+  border-radius: var(--radius-sm);
+  font: 600 1rem/1 var(--font-body);
+  cursor: pointer;
+}
+
+.share {
+  border: 0;
+  background: var(--color-red-ink);
+  color: var(--color-on-red);
+}
+
+.share:hover {
+  background: var(--color-ink);
+}
+
+.close {
+  border: 1px solid var(--color-muted);
+  background: none;
+  color: var(--color-ink);
+}
+
+.close:hover {
+  background: var(--color-stone);
+}
+
+.status:not(:empty) {
+  margin-top: var(--space-sm);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 720px) {
+  .card {
+    position: static;
+    max-height: none;
+    padding: var(--space-lg) 0 0;
+  }
+
+  .num {
+    font-size: 4rem;
+  }
+
+  .facts {
+    gap: var(--space-sm);
+    margin-top: var(--space-lg);
+    font-size: 1rem;
+  }
+}
+
+/* Under the lying plan: numerals, facts and actions side by side. */
+@media (min-width: 1360px) {
+  .card {
+    display: grid;
+    grid-template-columns: auto 1fr 20rem;
+    gap: var(--space-xxxl);
+  }
+
+  .facts {
+    grid-template-columns: 1.4fr 1fr;
+    align-content: start;
+    gap: var(--space-sm) var(--space-xl);
+    margin-top: 0;
+  }
+
+  .note {
+    margin-top: 0;
+  }
+
+  .actions {
+    margin-top: var(--space-md);
+  }
+}

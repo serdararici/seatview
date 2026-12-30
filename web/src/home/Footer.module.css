@@ -26,6 +26,7 @@
 .footer li a {
   display: inline-flex;
   align-items: center;
+  min-width: var(--touch-target);
   min-height: var(--touch-target);
   text-decoration-thickness: 1px;
   text-underline-offset: 5px;

@@ -1,0 +1,101 @@
+.questions {
+  display: grid;
+  gap: var(--space-xxl);
+}
+
+.lead {
+  max-width: 52ch;
+  font-size: 1.125rem;
+}
+
+.questions h2 {
+  margin-bottom: var(--space-lg);
+  font: 800 clamp(1.625rem, 4.5vw, 2.25rem)/1.05 var(--font-display);
+  text-wrap: balance;
+}
+
+.counts,
+.sides {
+  display: grid;
+  gap: var(--space-md);
+  max-width: 60rem;
+}
+
+.counts {
+  grid-template-columns: 1fr 1fr;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  min-height: 4rem;
+  padding: var(--space-md) var(--space-lg);
+  border: 0;
+  border-bottom: 3px solid var(--color-ink);
+  background: var(--color-stone);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.option:hover {
+  border-bottom-color: var(--color-paint);
+}
+
+.option[aria-pressed="true"] {
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.number {
+  color: var(--color-paint);
+  font: 800 4.5rem/1 var(--font-numeral);
+}
+
+.option[aria-pressed="true"] .number {
+  color: inherit;
+}
+
+.word {
+  font: 600 1.125rem/1.2 var(--font-body);
+}
+
+.direction {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.miniCar {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.miniLabel {
+  fill: currentColor;
+  font: 700 12px var(--font-body);
+}
+
+.miniArrow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.next {
+  min-height: 1.55em;
+  font-weight: 600;
+}
+
+@media (min-width: 720px) {
+  .sides {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .sides .option:last-child {
+    justify-self: start;
+  }
+}

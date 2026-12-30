@@ -1,0 +1,59 @@
+.skip {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-sm);
+  left: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.skip:not(:focus) {
+  transform: translateY(-200%);
+}
+
+.header {
+  padding: var(--space-md) var(--page-side) 0;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font: 800 1.75rem/1 var(--font-display);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+}
+
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-content: start;
+  /* Keeps the footer out of sight until the plan is there. */
+  min-height: 100svh;
+  padding: var(--space-md) var(--page-side) var(--space-xxxl);
+}
+
+.intro {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.intro h1 {
+  font: 800 clamp(2.5rem, 7vw, 3.75rem)/1 var(--font-display);
+}
+
+.intro p {
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.intro a {
+  color: var(--color-ink);
+  text-underline-offset: 3px;
+}
+
+.wait {
+  color: var(--color-muted);
+}

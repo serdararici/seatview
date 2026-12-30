@@ -2,6 +2,7 @@ import Link from "next/link";
 import Opening from "@/home/Opening";
 import Footer from "@/home/Footer";
 import ThreeSeats from "@/home/ThreeSeats";
+import TrainEntry from "@/home/TrainEntry";
 import { UPCOMING } from "@/home/upcoming";
 import UpcomingDrawing from "@/home/UpcomingDrawing";
 import VenueEntry from "@/home/VenueEntry";
@@ -44,10 +45,11 @@ export default function Home() {
           <h2 id="venues-title" className={styles.title}>
             Mekânlar
           </h2>
-          <ul className={styles.list} data-many={venues.length > 2}>
+          <ul className={styles.list} data-many={venues.length + 1 > 2}>
             {venues.map((v) => (
               <VenueEntry key={v.slug} venue={v} />
             ))}
+            <TrainEntry />
           </ul>
 
           <div className={styles.upcoming}>

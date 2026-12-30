@@ -1,5 +1,6 @@
 import Link from "next/link";
 import styles from "./Footer.module.css";
+import { TRAIN_PAGE } from "./TrainEntry";
 import VenueLink from "./VenueLink";
 import type { VenueSummary } from "./venues";
 
@@ -10,18 +11,21 @@ export default function Footer({ venues }: { venues: VenueSummary[] }) {
         <Link href="/" className={styles.wordmark} aria-label="seatview ana sayfa">
           seatview
         </Link>
-        <p>Bilet almadan önce sahnenin koltuğundan nasıl göründüğünü gösterir.</p>
+        <p>Bilet almadan önce koltuğundan ne göreceğini gösterir.</p>
       </div>
       <nav aria-label="Alt bilgi">
         <ul>
           <li>
-            <a href="#mekanlar">Mekânlar</a>
+            <Link href="/#mekanlar">Mekânlar</Link>
           </li>
           {venues.map((v) => (
             <li key={v.slug}>
               <VenueLink href={`/venue/${v.slug}`}>{v.shortName}</VenueLink>
             </li>
           ))}
+          <li>
+            <Link href={TRAIN_PAGE}>YHT</Link>
+          </li>
         </ul>
       </nav>
       <div className={styles.notes}>

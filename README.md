@@ -23,6 +23,7 @@ web/      Next.js app (run all npm commands here)
   src/viewer/   3D scene code (React Three Fiber)
   src/engine/   pure seat-position math (planned)
 venues/   one JSON file per venue
+trains/   one JSON file per train (cars, seats, window reports)
 ```
 
 ## Development

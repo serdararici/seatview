@@ -3,7 +3,6 @@
 // drawing in UpcomingDrawing.tsx (the compiler points to it).
 
 export const UPCOMING = [
-  { kind: "train", label: "Tren" },
   { kind: "concert-hall", label: "Konser salonu" },
   { kind: "cinema", label: "Sinema" },
   { kind: "stadium", label: "Stadyum" },

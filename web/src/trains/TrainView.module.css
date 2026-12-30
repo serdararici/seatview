@@ -1,0 +1,420 @@
+.stage:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.plan {
+  display: grid;
+  gap: var(--space-xl);
+}
+
+/* --- settings and search --- */
+
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-lg) var(--space-xxl);
+}
+
+.choice > span,
+.search label > span {
+  display: block;
+  margin-bottom: var(--space-xs);
+  color: var(--color-muted);
+  font-weight: 500;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+.choice > div {
+  display: flex;
+}
+
+.choice button,
+.filters button {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--color-muted);
+  background: none;
+  color: var(--color-ink);
+  font: 600 0.9375rem/1 var(--font-body);
+  cursor: pointer;
+}
+
+.choice button + button {
+  border-left: 0;
+}
+
+.choice button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.choice button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.choice button:hover,
+.filters button:hover {
+  background: var(--color-stone);
+}
+
+.choice button[aria-pressed="true"],
+.filters button[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.choice button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.search {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 9rem) auto;
+  align-items: end;
+  gap: 0 var(--space-sm);
+}
+
+.search select,
+.search input {
+  width: 100%;
+  height: var(--touch-target);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-sm);
+  background: var(--color-limestone);
+  color: var(--color-ink);
+  font: 600 1rem/1 var(--font-body);
+}
+
+.search input[aria-invalid="true"] {
+  border: 2px solid var(--color-red-ink);
+}
+
+.search button {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-lg);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+  font: 600 0.9375rem/1 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search button:hover {
+  background: var(--color-red-ink);
+}
+
+.error {
+  grid-column: 1 / -1;
+  color: var(--color-red-ink);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.error:not(:empty) {
+  margin-top: var(--space-sm);
+}
+
+.notice {
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-pine);
+  color: var(--color-on-ink);
+  font-weight: 500;
+}
+
+/* --- cars: the train as it stands on the ticket screen --- */
+
+/* Edge to edge on phones, so that eight cars are still 44 px wide. */
+.tabs {
+  display: grid;
+  margin: 0 calc(-1 * var(--page-side));
+}
+
+.tabs button {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+  min-height: 4rem;
+  padding: var(--space-xs) 0;
+  border: 0;
+  background: var(--color-stone);
+  box-shadow: inset -2px 0 var(--color-limestone);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.tabs button:hover {
+  background: var(--color-line);
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.tabs button:focus-visible {
+  z-index: 1;
+}
+
+.tabNumber {
+  color: var(--color-paint);
+  font: 800 2.25rem/1 var(--font-numeral);
+}
+
+[aria-selected="true"] > .tabNumber {
+  color: inherit;
+}
+
+.tabKind {
+  display: none;
+  font: 500 0.9375rem/1.3 var(--font-body);
+}
+
+.tabCount {
+  font: 600 0.875rem/1.2 var(--font-body);
+}
+
+/* --- the open car --- */
+
+.panel {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.head {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.title {
+  font: 800 clamp(1.75rem, 5vw, 2.5rem)/1 var(--font-display);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  border-radius: var(--radius-sm);
+}
+
+.filters svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.found:not(:empty) {
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-xl);
+  font-size: 0.9375rem;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 1.75rem;
+}
+
+/* The marks stand like the plan next to them. */
+.legend li > span:first-child {
+  flex: none;
+  height: 1.625rem;
+}
+
+.backSample {
+  width: 1.625rem;
+  border: 1px solid var(--color-muted);
+  border-top: 5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.legend li > .tableSample {
+  width: 1.625rem;
+  height: 0.875rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-muted);
+}
+
+.drawing {
+  min-width: 0;
+}
+
+.turned {
+  max-width: 27rem;
+  margin-bottom: var(--space-sm);
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  max-width: 27rem;
+  padding: var(--space-xs) 0;
+  font-weight: 600;
+}
+
+.heading svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  transform: rotate(90deg);
+}
+
+.heading[data-side="left"] svg {
+  transform: rotate(-90deg);
+}
+
+.empty {
+  margin-top: var(--space-md);
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--color-muted);
+}
+
+.sources {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 70ch;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.sources a {
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 719px) {
+  /* The card lies over the end of the page. */
+  .plan[data-seat="true"] {
+    padding-bottom: 24rem;
+  }
+
+  .hint {
+    display: none;
+  }
+}
+
+@media (min-width: 720px) {
+  .tabs {
+    margin: 0;
+  }
+
+  .tabs button {
+    min-height: 5.25rem;
+  }
+
+  .tabKind {
+    display: block;
+  }
+
+  .tabNumber {
+    font-size: 2.75rem;
+  }
+
+  .panel {
+    grid-template-columns: 27rem 1fr;
+    column-gap: var(--space-xxl);
+  }
+
+  .head,
+  .legend {
+    grid-column: 1 / -1;
+  }
+
+  .side > * {
+    position: sticky;
+    top: var(--space-lg);
+  }
+}
+
+@media (min-width: 1360px) {
+  .panel {
+    display: block;
+  }
+
+  .panel > * + * {
+    margin-top: var(--space-lg);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-md) var(--space-xl);
+  }
+
+  .turned {
+    display: none;
+  }
+
+  .drawing {
+    width: fit-content;
+    margin-inline: auto;
+  }
+
+  .heading {
+    max-width: none;
+    justify-content: flex-start;
+    flex-direction: row;
+  }
+
+  .heading svg {
+    transform: none;
+  }
+
+  .heading[data-side="left"] svg {
+    transform: rotate(180deg);
+  }
+
+  /* The label stands on the side it stands on on the ticket screen. */
+  .heading[data-side="right"] {
+    flex-direction: row-reverse;
+  }
+
+  .legend li > span[data-state="clear"],
+  .legend li > span[data-state="partial"],
+  .legend li > span[data-state="wall"] {
+    width: 2rem;
+    height: 0.875rem;
+  }
+
+  .legend li > span[data-state="unknown"] {
+    width: 2rem;
+    height: 0;
+  }
+
+  .backSample {
+    border-top: 1px solid var(--color-muted);
+    border-left: 5px solid var(--color-ink);
+  }
+
+  .legend li > .tableSample {
+    width: 0.875rem;
+    height: 1.625rem;
+  }
+}

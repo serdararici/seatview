@@ -11,18 +11,6 @@ interface Drawing {
 }
 
 const DRAWINGS: Record<UpcomingKind, Drawing> = {
-  // Carriage window with hills and a pylon passing by; the table and the two
-  // facing seats.
-  train: {
-    view: (
-      <>
-        <rect x="26" y="6" width="68" height="42" rx="7" />
-        <path d="M26 36c10-10 19-10 29-2 10-12 23-14 39-4M26 42h68" />
-        <path d="M78 42V15M72 20h12M74 26h8" />
-      </>
-    ),
-    near: <path d="M42 58h36M60 58v18M6 76V36c0-6 9-6 10 0l3 24h11v16M114 76V36c0-6-9-6-10 0l-3 24H90v16" />,
-  },
   // Stage opening with curtains and a grand piano; the balcony rail below.
   "concert-hall": {
     view: (

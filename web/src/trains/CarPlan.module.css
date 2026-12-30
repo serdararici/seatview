@@ -1,0 +1,237 @@
+/* The car. Standing (left end on top) up to 1359 px, lying like the ticket
+   screen from there on. Children carry --c (column), --n (columns covered),
+   --l (lane 1..7 from the top of the drawing) and --h (lanes covered). */
+
+.car {
+  --wall: 1.375rem;
+  --aisle: 2.25rem;
+  display: grid;
+  grid-template-columns: var(--wall) 1fr 1fr var(--aisle) 1fr 1fr var(--wall);
+  grid-template-rows: repeat(var(--columns), 3rem);
+  width: 100%;
+  max-width: 27rem;
+  padding: var(--space-sm) 0;
+  background: var(--color-stone);
+}
+
+.car > * {
+  /* A quarter turn clockwise: lane 1 (top) is the rightmost column. */
+  grid-row: var(--c) / span var(--n);
+  grid-column: calc(9 - var(--l) - var(--h)) / span var(--h);
+  min-width: 0;
+}
+
+/* --- seats --- */
+
+.seat {
+  z-index: 1;
+  padding: 3px;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: 600 0.9375rem/1 var(--font-body);
+  cursor: pointer;
+  /* Room for the card at the bottom of phones. */
+  scroll-margin: 6rem 0 24rem;
+}
+
+/* The thick edge is the back of the seat. */
+.seat > span {
+  --back: 5px solid var(--color-ink);
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-sm);
+  background: var(--color-limestone);
+}
+
+.seat[data-facing="right"] > span {
+  border-top: var(--back);
+}
+
+.seat[data-facing="left"] > span {
+  border-bottom: var(--back);
+}
+
+.seat:hover > span {
+  background: var(--color-roof);
+}
+
+.seat[data-match="false"] > span {
+  --back: 5px solid var(--color-line);
+  border-color: var(--color-line);
+  background: none;
+  color: var(--color-muted);
+}
+
+.seat[data-match="true"] > span {
+  --back: 5px solid var(--color-roof);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+}
+
+.seat[data-match="true"]:hover > span {
+  background: var(--color-pine);
+}
+
+.seat[aria-pressed="true"] > span {
+  --back: 5px solid var(--color-ink);
+  border-color: var(--color-ink);
+  background: var(--color-red-ink);
+  color: var(--color-on-red);
+}
+
+/* --- windows --- */
+
+.window {
+  position: relative;
+  place-self: center;
+  width: 0.875rem;
+  height: calc(100% - 6px);
+}
+
+.window[data-state="clear"],
+.window[data-state="partial"] {
+  border: 2px solid var(--color-ink);
+  background: var(--color-roof);
+}
+
+.window[data-state="partial"] {
+  background: linear-gradient(var(--color-ink) 50%, var(--color-roof) 50%);
+}
+
+.window[data-state="wall"] {
+  background: var(--color-ink);
+}
+
+.window[data-state="unknown"] {
+  width: 0;
+  border-left: 2px dashed var(--color-muted);
+}
+
+/* --- fixed parts --- */
+
+.feature {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  margin: 3px;
+  background: var(--color-line);
+  color: var(--color-ink);
+  font-size: 0.8125rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.feature b {
+  font-size: 0.9375rem;
+}
+
+.feature[data-type="table"] {
+  margin: 0.9rem 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-muted);
+}
+
+.feature[data-type="wheelchair"] {
+  border: 1px dashed var(--color-muted);
+  background: none;
+}
+
+.feature[data-type="compartment"] {
+  border: 2px solid var(--color-muted);
+  margin: 1px 0;
+  background: none;
+}
+
+/* An opening in the wall. */
+.feature[data-type="door"] {
+  margin: 3px 0;
+  background: none;
+  color: var(--color-muted);
+}
+
+.feature[data-type="door"][data-side="top"] {
+  border-right: 4px double var(--color-ink);
+}
+
+.feature[data-type="door"][data-side="bottom"] {
+  border-left: 4px double var(--color-ink);
+}
+
+@media (min-width: 1360px) {
+  .car {
+    grid-template-columns: repeat(var(--columns), minmax(44px, 3.25rem));
+    grid-template-rows: var(--wall) 2.875rem 2.875rem var(--aisle) 2.875rem 2.875rem var(--wall);
+    width: fit-content;
+    max-width: none;
+    padding: var(--space-xs) 0;
+  }
+
+  .car > * {
+    grid-row: var(--l) / span var(--h);
+    grid-column: var(--c) / span var(--n);
+  }
+
+  .seat {
+    scroll-margin: 6rem 0 14rem;
+    font-size: 0.875rem;
+  }
+
+  .seat[data-facing] > span {
+    border-top: 1px solid var(--color-muted);
+    border-bottom: 1px solid var(--color-muted);
+  }
+
+  .seat[data-facing="right"] > span {
+    border-left: var(--back);
+  }
+
+  .seat[data-facing="left"] > span {
+    border-right: var(--back);
+  }
+
+  .seat[data-match="false"] > span {
+    border-top-color: var(--color-line);
+    border-bottom-color: var(--color-line);
+  }
+
+  .window {
+    width: calc(100% - 6px);
+    height: 0.875rem;
+  }
+
+  .window[data-state="partial"] {
+    background: linear-gradient(to right, var(--color-ink) 50%, var(--color-roof) 50%);
+  }
+
+  .window[data-state="unknown"] {
+    width: calc(100% - 6px);
+    height: 0;
+    border-left: 0;
+    border-top: 2px dashed var(--color-muted);
+  }
+
+  .feature[data-type="table"] {
+    margin: 3px 0.8rem;
+  }
+
+  .feature[data-type="compartment"] {
+    margin: 0 1px;
+  }
+
+  .feature[data-type="door"] {
+    margin: 0 3px;
+  }
+
+  .feature[data-type="door"][data-side="top"] {
+    border-right: 0;
+    border-top: 4px double var(--color-ink);
+  }
+
+  .feature[data-type="door"][data-side="bottom"] {
+    border-left: 0;
+    border-bottom: 4px double var(--color-ink);
+  }
+}
