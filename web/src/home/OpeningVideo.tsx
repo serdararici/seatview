@@ -1,77 +1,117 @@
 "use client";
 
-// The moving part of the opening, laid over its own first frame. Loads after
-// the page itself, never with reduced motion or data saving, rests while out
-// of view, and can be stopped (it moves for more than five seconds).
+// The moving part of the opening, laid over its own first frame. It starts by
+// itself after the page has loaded, unless the system asks for less motion or
+// less data, or the browser refuses: then it waits for the button, and nothing
+// is downloaded before that. What the visitor chooses is kept for next time.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./Opening.module.css";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 /** Same rule as the <source> of the still picture (Opening.tsx). */
 const TALL = "(max-aspect-ratio: 4/5)";
+const STORAGE_KEY = "seatview.openingVideo";
+
+type Choice = "play" | "stop";
+
+// Storage can be blocked (private windows, strict settings): then nothing is kept.
+function readChoice(): Choice | null {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return v === "play" || v === "stop" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepChoice(choice: Choice) {
+  try {
+    localStorage.setItem(STORAGE_KEY, choice);
+  } catch {}
+}
 
 export default function OpeningVideo() {
   const video = useRef<HTMLVideoElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [stopped, setStopped] = useState(false);
+  /** Meant to run (also while it rests out of view); null until that is known. */
+  const [on, setOn] = useState<boolean | null>(null);
+  /** Has drawn a frame: covers the still picture from then on. */
+  const [shown, setShown] = useState(false);
 
-  useEffect(() => {
-    const reduced = window.matchMedia(REDUCED);
-    const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    const start = () => {
-      if (!reduced.matches && !saving) setSrc(window.matchMedia(TALL).matches ? "/video/opening-tall.mp4" : "/video/opening-wide.mp4");
-    };
-    const onReduced = () => (reduced.matches ? setSrc(null) : start());
-    reduced.addEventListener("change", onReduced);
-    if (document.readyState === "complete") start();
-    else window.addEventListener("load", start, { once: true });
-    return () => {
-      reduced.removeEventListener("change", onReduced);
-      window.removeEventListener("load", start);
-    };
+  const play = useCallback(() => {
+    const v = video.current;
+    if (!v) return;
+    if (!v.src) v.src = window.matchMedia(TALL).matches ? "/video/opening-tall.mp4" : "/video/opening-wide.mp4";
+    setOn(true);
+    v.play().catch((e: DOMException) => {
+      // Interrupted by our own pause(): fine. Otherwise refused or not loaded: offer the button.
+      if (e.name !== "AbortError") setOn(false);
+    });
+  }, []);
+
+  const stop = useCallback(() => {
+    video.current?.pause();
+    setOn(false);
   }, []);
 
   useEffect(() => {
+    const reduced = window.matchMedia(REDUCED);
+    const decide = () => {
+      const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+      const choice = readChoice() ?? (reduced.matches || saving ? "stop" : "play");
+      if (choice === "play") play();
+      else stop();
+    };
+    reduced.addEventListener("change", decide);
+    if (document.readyState === "complete") decide();
+    else window.addEventListener("load", decide, { once: true });
+    return () => {
+      reduced.removeEventListener("change", decide);
+      window.removeEventListener("load", decide);
+    };
+  }, [play, stop]);
+
+  // Rests while out of view.
+  useEffect(() => {
     const v = video.current;
-    if (!v) return;
-    if (stopped) {
-      v.pause();
-      return;
-    }
+    if (!v || !on) return;
     const seen = new IntersectionObserver(([e]) => {
-      // play() may be refused (battery saving): the still picture stays.
-      if (e.isIntersecting) v.play().catch(() => {});
-      else v.pause();
+      if (!e.isIntersecting) v.pause();
+      else if (v.paused) play();
     });
     seen.observe(v);
     return () => seen.disconnect();
-  }, [src, stopped]);
+  }, [on, play]);
 
-  if (!src) return null;
   return (
     <>
       <video
         ref={video}
         className={styles.media}
-        data-shown={playing}
-        src={src}
+        data-shown={shown}
         muted
         loop
         playsInline
-        preload="auto"
+        preload="none"
         disablePictureInPicture
         aria-hidden="true"
         tabIndex={-1}
-        onPlaying={() => setPlaying(true)}
+        onPlaying={() => setShown(true)}
       />
-      {playing && (
-        <button type="button" className={styles.stop} onClick={() => setStopped(!stopped)}>
+      {on !== null && (
+        <button
+          type="button"
+          className={styles.stop}
+          onClick={() => {
+            keepChoice(on ? "stop" : "play");
+            if (on) stop();
+            else play();
+          }}
+        >
           <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-            <path d={stopped ? "M6 4v12l10-6z" : "M5 4h3.5v12H5zM11.5 4H15v12h-3.5z"} fill="currentColor" />
+            <path d={on ? "M5 4h3.5v12H5zM11.5 4H15v12h-3.5z" : "M6 4v12l10-6z"} fill="currentColor" />
           </svg>
-          {stopped ? "Videoyu oynat" : "Videoyu durdur"}
+          {on ? "Videoyu durdur" : "Videoyu oynat"}
         </button>
       )}
     </>

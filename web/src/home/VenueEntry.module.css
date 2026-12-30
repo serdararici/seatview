@@ -1,0 +1,118 @@
+.venue {
+  display: grid;
+  align-content: start;
+  gap: var(--space-xl);
+}
+
+.image {
+  width: calc(100% + 2 * var(--page-side));
+  max-width: none;
+  height: auto;
+  margin: 0 calc(-1 * var(--page-side));
+}
+
+.text {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--space-lg);
+}
+
+.name {
+  font: 800 clamp(2.25rem, 9vw, 3.75rem)/0.98 var(--font-display);
+}
+
+.text > p {
+  max-width: 42ch;
+  font-size: 1.125rem;
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 34rem;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+}
+
+.facts dt {
+  color: var(--color-muted);
+}
+
+/* Outlined and small next to the filled button of the venue. */
+.map {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: fit-content;
+  min-height: var(--touch-target);
+  margin: var(--space-sm) 0 var(--space-xs);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.map:hover {
+  background: var(--color-stone);
+}
+
+.map svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.enter {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.25rem;
+  margin-top: var(--space-sm);
+  padding: 0 var(--space-xl);
+  border-radius: var(--radius-sm);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.enter:hover {
+  background: var(--color-red-ink);
+}
+
+@media (min-width: 1000px) {
+  /* One or two venues: text on the left, the picture runs out on the right.
+     Mirrors the three seats above. */
+  :global([data-many="false"]) > .venue:has(.image) {
+    grid-template-columns: minmax(18rem, 1fr) 60vw;
+    gap: var(--space-xxxl);
+  }
+
+  :global([data-many="false"]) .text {
+    grid-row: 1;
+  }
+
+  :global([data-many="false"]) .image {
+    grid-column: 2;
+    width: calc(100% + var(--page-side));
+    margin: 0;
+  }
+
+  /* More venues: two columns (see page.module.css), picture on top. */
+  :global([data-many="true"]) .image {
+    width: 100%;
+    margin: 0;
+  }
+
+  .name {
+    font-size: 2.75rem;
+  }
+}

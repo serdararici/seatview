@@ -4,9 +4,10 @@
 
 import { generateSeatsForVenue } from "@/engine/generators";
 import { listVenueSlugs, loadVenue } from "@/engine/loadVenue";
+import { mapUrl } from "@/engine/mapUrl";
 import { seatViewInfo } from "@/engine/seatInfo";
 import { sightline, type SightLevel } from "@/engine/sightline";
-import type { VenueConfig, VenueType } from "@/engine/types";
+import type { AboutConfig, VenueConfig, VenueType } from "@/engine/types";
 import { venueImages } from "@/venueImages";
 import { onPlan, seatPlan, type SeatPlan, viewCone } from "./plan";
 
@@ -39,6 +40,10 @@ export interface VenueSummary {
   nearest: number;
   farthest: number;
   image: string | null;
+  shortName: string;
+  about: AboutConfig | null;
+  /** Google Maps search for the venue. */
+  mapUrl: string | null;
 }
 
 export function venueSummaries(): VenueSummary[] {
@@ -56,6 +61,9 @@ export function venueSummaries(): VenueSummary[] {
       nearest: Math.min(...distances),
       farthest: Math.max(...distances),
       image: venueImages(slug).day,
+      shortName: venue.shortName ?? venue.name,
+      about: venue.about ?? null,
+      mapUrl: venue.mapQuery ? mapUrl(venue.mapQuery) : null,
     };
   });
 }

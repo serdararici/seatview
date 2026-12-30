@@ -1,0 +1,59 @@
+.footer {
+  display: grid;
+  gap: var(--space-xl) var(--space-xxxl);
+  padding: var(--space-xxxl) var(--page-side) var(--space-xl);
+  background: var(--color-ink);
+  color: var(--color-on-ink);
+  font-size: 0.9375rem;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font: 800 1.75rem/1 var(--font-display);
+  text-decoration: none;
+}
+
+.about p {
+  max-width: 34ch;
+}
+
+.footer ul {
+  list-style: none;
+}
+
+.footer li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+.footer li a:hover {
+  text-decoration-thickness: 3px;
+}
+
+.notes {
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+  max-width: 48ch;
+}
+
+@media (min-width: 900px) {
+  .footer {
+    grid-template-columns: 1fr auto 1.2fr;
+  }
+
+  /* First lines level with the wordmark. */
+  .notes {
+    padding-top: 0.6875rem;
+  }
+
+  .rights {
+    grid-column: 1 / -1;
+    padding-top: var(--space-xl);
+  }
+}

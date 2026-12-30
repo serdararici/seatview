@@ -6,6 +6,7 @@ import path from "node:path";
 import { rowRadius, seatsInRow } from "./generators/amphitheater";
 import { tierRowCount } from "./layout/amphitheaterLayout";
 import type {
+  AboutConfig,
   AppearanceConfig,
   BlockConfig,
   ScatterArea,
@@ -16,6 +17,7 @@ import type {
   Vec2,
   Vec3,
   VenueConfig,
+  VenueFact,
 } from "./types";
 import { GEAR_KINDS, PERFORMER_ROLES } from "./types";
 
@@ -97,8 +99,31 @@ export function parseVenue(raw: unknown, label = "venue"): VenueConfig {
     dataStatus,
   };
   if (v.scenery !== undefined) venue.scenery = parseScenery(v.scenery, `${label}.scenery`, structures);
+  if (v.shortName !== undefined) venue.shortName = str(v.shortName, `${label}.shortName`);
+  if (v.mapQuery !== undefined) venue.mapQuery = str(v.mapQuery, `${label}.mapQuery`);
+  if (v.about !== undefined) venue.about = parseAbout(v.about, `${label}.about`);
   if (v.notes !== undefined) venue.notes = str(v.notes, `${label}.notes`);
   return venue;
+}
+
+const ABOUT_FACTS = ["opened", "address", "transit"] as const;
+
+function parseAbout(raw: unknown, label: string): AboutConfig {
+  const a = asObject(raw, label);
+  // An unknown key is most likely a typo and would silently not be shown.
+  for (const key of Object.keys(a)) oneOf(key, ABOUT_FACTS, `${label} key "${key}"`);
+  const about: AboutConfig = {};
+  for (const key of ABOUT_FACTS) {
+    if (a[key] !== undefined) about[key] = parseFact(a[key], `${label}.${key}`);
+  }
+  return about;
+}
+
+function parseFact(raw: unknown, label: string): VenueFact {
+  const f = asObject(raw, label);
+  const source = str(f.source, `${label}.source`);
+  if (!/^https:\/\//.test(source) || !URL.canParse(source)) throw new Error(`${label}.source must be an https:// address.`);
+  return { value: str(f.value, `${label}.value`), source };
 }
 
 function parseStage(raw: unknown, label: string): StageConfig {

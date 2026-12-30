@@ -1,17 +1,16 @@
-import Image from "next/image";
 import Link from "next/link";
 import Opening from "@/home/Opening";
+import Footer from "@/home/Footer";
 import ThreeSeats from "@/home/ThreeSeats";
-import VenueLink from "@/home/VenueLink";
+import { UPCOMING } from "@/home/upcoming";
+import UpcomingDrawing from "@/home/UpcomingDrawing";
+import VenueEntry from "@/home/VenueEntry";
 import { comparison, FEATURED, venueSummaries } from "@/home/venues";
-import { IMAGE_SIZE } from "@/imageSizes";
 import { loadVenue } from "@/engine/loadVenue";
 import styles from "./page.module.css";
 
-/** Seat counts in Turkish style: 4.393 */
-const count = new Intl.NumberFormat("tr-TR");
-
 export default function Home() {
+  const venues = venueSummaries();
   const featured = loadVenue(FEATURED);
   const { plan, seats } = comparison(featured);
 
@@ -45,34 +44,27 @@ export default function Home() {
           <h2 id="venues-title" className={styles.title}>
             Mekânlar
           </h2>
-          <ul>
-            {venueSummaries().map((v) => (
-              <li key={v.slug} className={styles.venue}>
-                {v.image && <Image src={v.image} alt={`${v.name}, gündüz yukarıdan. 3B model.`} {...IMAGE_SIZE.landscape} sizes="(min-width: 1000px) 60vw, 100vw" className={styles.venueImage} />}
-                <div className={styles.venueText}>
-                  <h3 className={styles.venueName}>{v.name}</h3>
-                  <p>
-                    {v.city}, {v.typeLabel}. Modelde {v.blockCount} blok ve {count.format(v.seatCount)} koltuk var. En yakın koltuk sahneye {Math.round(v.nearest)} metre, en uzak koltuk{" "}
-                    {Math.round(v.farthest)} metre.
-                  </p>
-                  <VenueLink href={`/venue/${v.slug}`} className={styles.venueLink}>
-                    Mekâna gir
-                    <span className="sr-only">: {v.name}</span>
-                  </VenueLink>
-                </div>
-              </li>
+          <ul className={styles.list} data-many={venues.length > 2}>
+            {venues.map((v) => (
+              <VenueEntry key={v.slug} venue={v} />
             ))}
           </ul>
-          <p className={styles.next}>Sırada konser salonu, sinema, tren ve otobüs var.</p>
-        </section>
 
-        <p className={styles.honest}>Görüntüler gerçek fotoğraf değil, 3B modelden çıkar; mekân ölçüleri de yerinde ölçülmedi, tahmindir.</p>
+          <div className={styles.upcoming}>
+            <h3>Yakında</h3>
+            <ul>
+              {UPCOMING.map((u) => (
+                <li key={u.kind}>
+                  <UpcomingDrawing kind={u.kind} />
+                  {u.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
       </main>
 
-      <footer className={styles.footer}>
-        <p className={styles.footerMark}>seatview</p>
-        <p>Bilet satışı yapılmaz.</p>
-      </footer>
+      <Footer venues={venues} />
     </>
   );
 }

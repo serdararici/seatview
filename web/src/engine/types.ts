@@ -145,6 +145,8 @@ export interface VenueConfig {
   id: string;
   /** Display name. */
   name: string;
+  /** Shorter name for links and lists, e.g. "Harbiye Açıkhava". */
+  shortName?: string;
   /** City the venue is in. */
   city: string;
   /** Venue type; selects the seat generator. */
@@ -161,8 +163,27 @@ export interface VenueConfig {
   scenery?: SceneryConfig;
   /** "sample" = placeholder numbers, "verified" = checked on site. */
   dataStatus: DataStatus;
+  /** What to search for on a map; gives the venue its map link (see mapUrl). */
+  mapQuery?: string;
+  /** Short facts for visitors, each with its source. */
+  about?: AboutConfig;
   /** Free-text remarks, e.g. what still has to be verified. */
   notes?: string;
+}
+
+/** One fact about a venue in Turkish, and the web page it was taken from. */
+export interface VenueFact {
+  value: string;
+  source: string;
+}
+
+/** Facts for visitors. Leave out what has no source. */
+export interface AboutConfig {
+  /** Year of opening. */
+  opened?: VenueFact;
+  address?: VenueFact;
+  /** How to get there by public transport. */
+  transit?: VenueFact;
 }
 
 /** Look-only venue data. Colors are CSS hex strings, e.g. "#1f5ad6". */

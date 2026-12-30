@@ -3,7 +3,7 @@
 // sideways overflow, layout shift, touch targets, and what keyboard, drag,
 // plan and finder do. Needs a running server.
 //
-//   node scripts/home-check.mjs [origin] [shots|behavior|contrast]
+//   node scripts/home-check.mjs [origin] [shots|behavior|video|contrast]
 
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -32,7 +32,7 @@ const sizes = {
   full: { width: 1920, height: 1080 },
 };
 
-async function open(size, { reduced = false } = {}) {
+async function open(size, { reduced = false, setup } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport(sizes[size]);
@@ -42,6 +42,7 @@ async function open(size, { reduced = false } = {}) {
     window.__cls = 0;
     new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (!e.hadRecentInput) window.__cls += e.value; })).observe({ type: "layout-shift", buffered: true });
   });
+  if (setup) await page.evaluateOnNewDocument(setup);
   await page.goto(origin, { waitUntil: "load" });
   return { page, context };
 }
@@ -144,18 +145,103 @@ async function behavior() {
   check(await page.evaluate(() => /N blok/.test(document.querySelector("#seat-title")?.textContent ?? "")), "the venue page sits in that seat");
   await context.close();
 
-  const still = await open("desktop", { reduced: true });
-  await sleep(1500);
-  check(!(await still.page.$("video")), "reduced motion: only the still picture");
-  await still.context.close();
+  await steps(false);
+  await steps(true);
 }
 
-const only = process.argv[3]; // "shots", "behavior" or "contrast"
+/** Previous and next buttons, with and without reduced motion. */
+async function steps(reduced) {
+  const tag = reduced ? "reduced motion" : "normal motion";
+  const { page, context } = await open("desktop", { reduced });
+  const active = () => page.$eval('[aria-pressed="true"]', (e) => e.textContent.slice(0, 1));
+  const off = (label) => page.$eval(`[aria-label="${label}"]`, (e) => e.getAttribute("aria-disabled") === "true");
+  const next = await page.$('[aria-label="Sonraki koltuk"]');
+  await next.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  await sleep(300);
+  check(await off("Önceki koltuk"), `${tag}: "previous" is off at the start`);
+  await next.click();
+  await sleep(1000);
+  check((await active()) === "L", `${tag}: "next" shows the second seat (${await active()})`);
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await sleep(1000);
+  check((await active()) === "P" && (await off("Sonraki koltuk")), `${tag}: Enter on "next" shows the last seat, "next" is off (${await active()})`);
+  await next.click();
+  const previous = await page.$('[aria-label="Önceki koltuk"]');
+  await previous.click();
+  await previous.click();
+  await sleep(1200);
+  check((await active()) === "C", `${tag}: two quick presses go two seats back (${await active()})`);
+  check(page.url().replace(/\/$/, "") === origin, `${tag}: the buttons do not open a seat`);
+  const link = await page.$eval('a[target="_blank"]', (a) => [a.href, a.rel]);
+  check(link[0].startsWith("https://www.google.com/maps/search/?api=1&query=Harbiye+") && link[1] === "noopener noreferrer", `map link ${link[0]}`);
+  await context.close();
+}
+
+/** The opening video: starts, waits, is remembered, in every case the button covers. */
+async function video() {
+  const state = (page) =>
+    page.evaluate(() => {
+      const v = document.querySelector("video");
+      return { button: [...document.querySelectorAll("button")].find((b) => /Videoyu/.test(b.textContent))?.textContent, loaded: !!v.src, moves: !v.paused && v.currentTime > 0 };
+    });
+  const expect = async (page, label, moves, loaded = moves) => {
+    if (moves) await page.waitForFunction(() => document.querySelector("video").currentTime > 0, { timeout: 8000 }).catch(() => {});
+    else await sleep(800);
+    const s = await state(page);
+    check(s.moves === moves && s.loaded === loaded && s.button === (moves ? "Videoyu durdur" : "Videoyu oynat"), `video, ${label}: ${JSON.stringify(s)}`);
+  };
+  const press = (page) => page.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Videoyu/.test(b.textContent)).click());
+
+  const a = await open("desktop", { reduced: true });
+  await expect(a.page, "reduced motion", false);
+  await press(a.page);
+  await expect(a.page, "reduced motion, pressed play", true);
+  await a.page.reload({ waitUntil: "load" });
+  await expect(a.page, "reduced motion, next visit after play", true);
+  await press(a.page);
+  await expect(a.page, "stopped", false, true);
+  await a.context.close();
+
+  const b = await open("phone");
+  await expect(b.page, "normal", true);
+  await press(b.page);
+  await b.page.reload({ waitUntil: "load" });
+  await expect(b.page, "normal, next visit after stop", false);
+  await b.context.close();
+
+  const cases = {
+    "data saving": () => Object.defineProperty(navigator, "connection", { value: { saveData: true } }),
+    "storage blocked": () => Object.defineProperty(window, "localStorage", { get: () => { throw new DOMException("no", "SecurityError"); } }),
+    "play refused": () => {
+      const play = HTMLMediaElement.prototype.play;
+      let first = true;
+      HTMLMediaElement.prototype.play = function () {
+        if (!first) return play.call(this);
+        first = false;
+        return Promise.reject(new DOMException("no", "NotAllowedError"));
+      };
+    },
+  };
+  for (const [name, setup] of Object.entries(cases)) {
+    const c = await open("desktop", { setup });
+    if (name !== "storage blocked") await expect(c.page, name, false, name === "play refused");
+    else await expect(c.page, name, true);
+    if (name !== "storage blocked") {
+      await press(c.page);
+      await expect(c.page, `${name}, pressed play`, true);
+    }
+    await c.context.close();
+  }
+}
+
+const only = process.argv[3]; // "shots", "behavior", "video" or "contrast"
 if (!only || only === "shots") {
   await Promise.all([shots("desktop"), shots("phone"), shots("small")]);
   await Promise.all([shots("laptop"), shots("tablet"), shots("full")]);
 }
 if (!only || only === "behavior") await behavior();
+if (!only || only === "video") await video();
 if (!only || only === "contrast") for (const name of ["desktop", "phone", "small"]) {
   const { page, context } = await open(name);
   await contrast(page, name);

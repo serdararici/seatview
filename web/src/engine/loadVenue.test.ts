@@ -52,4 +52,23 @@ describe("parseVenue", () => {
   it("rejects a row wider than half a circle", () => {
     expect(() => parseVenue(withBlock({ seatSpacing: 10 }))).toThrow(/half a circle/);
   });
+
+  it("reads the facts about the venue, each with a source", () => {
+    expect(valid.about?.opened?.value).toBe("1947");
+    for (const fact of Object.values(valid.about!)) expect(fact.source).toMatch(/^https:/);
+  });
+
+  it("does not need facts, short name or map query", () => {
+    const venue = parseVenue({ ...valid, about: undefined, shortName: undefined, mapQuery: undefined });
+    expect(venue).not.toHaveProperty("about");
+    expect(venue).not.toHaveProperty("mapQuery");
+  });
+
+  it("rejects facts without a proper source, and unknown facts", () => {
+    const about = (a: object) => () => parseVenue({ ...valid, about: a });
+    expect(about({ opened: { value: "1947" } })).toThrow("venue.about.opened.source must be a non-empty string.");
+    expect(about({ opened: { value: "1947", source: "Wikipedia" } })).toThrow(/must be an https:/);
+    expect(about({ opened: { value: "", source: "https://example.org" } })).toThrow("venue.about.opened.value");
+    expect(about({ adress: { value: "x", source: "https://example.org" } })).toThrow(/key "adress"/);
+  });
 });
