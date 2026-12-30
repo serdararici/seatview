@@ -4,7 +4,7 @@
 // returns (engine/pick.ts via SeatPicker) with the seat actually visible at a
 // pixel. It renders the real scene once into an ID image: every seat shell and
 // every seated person in a color that encodes their seat (instances carry
-// `userData.seatOf`), everything else black (it still hides what is behind
+// `userData.seatOf`, seat index per instance), everything else black (it still hides what is behind
 // it), see-through effects left out. Then, for random pixels, it reads the ID
 // and asks the picker at the same pixel.
 //
@@ -91,6 +91,19 @@ export default function PickProbe({ ignore }: { ignore: number | null }) {
           undo.push(() => {
             anyO.instanceColor = prevColor;
             anyO.material = mat;
+          });
+        } else if ((o as THREE.BatchedMesh).isBatchedMesh && seatOf) {
+          // Detailed people: the colors live in a texture, one per part of a person.
+          const batch = o as THREE.BatchedMesh;
+          const prev = seatOf.map((_, i) => batch.getColorAt(i, new THREE.Vector4()) as THREE.Vector4);
+          seatOf.forEach((seat, i) => {
+            const id = seat === ignore ? OWN : seat + 1;
+            batch.setColorAt(i, new THREE.Vector4((id & 255) / 255, ((id >> 8) & 255) / 255, ((id >> 16) & 255) / 255, 1));
+          });
+          batch.material = idMat;
+          undo.push(() => {
+            prev.forEach((c, i) => batch.setColorAt(i, c));
+            batch.material = mat;
           });
         } else {
           anyO.material = black;

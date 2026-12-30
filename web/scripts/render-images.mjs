@@ -48,7 +48,7 @@ async function open(query, [width, height], scale = 1) {
     () => {
       window.__n = (window.__n ?? 0) + 1;
       window.__seatviewCapture?.(window.__n * 0.01);
-      return window.__seatviewComplete === true;
+      return window.__seatviewComplete === true && window.__seatviewPeople === true && window.__seatviewBand === true;
     },
     { polling: 100, timeout: 25000 },
   );

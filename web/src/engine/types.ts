@@ -265,7 +265,7 @@ export interface ScatterArea {
 }
 
 export const PERFORMER_ROLES = ["singer", "guitar", "keys", "drums"] as const;
-export const GEAR_KINDS = ["drums", "keys", "amp", "monitor", "mic", "sub", "array"] as const;
+export const GEAR_KINDS = ["drums", "keys", "amp", "monitor", "mic", "sub", "array", "rug", "riser", "case", "guitars", "uplight", "bits"] as const;
 
 /** Stand-in performer: position [x, z] on the stage and turn (radians from +z toward +x). */
 export interface PerformerConfig {
@@ -279,7 +279,7 @@ export interface StageGearConfig {
   kind: (typeof GEAR_KINDS)[number];
   position: Vec2;
   yaw: number;
-  /** Height above the stage floor (hanging arrays: their top), in meters. */
+  /** Height above the stage floor (hanging arrays and platforms: their top), in meters. */
   up: number;
 }
 

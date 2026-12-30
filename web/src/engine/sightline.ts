@@ -24,9 +24,8 @@ import {
   placementOf,
   type Primitive,
   seatInFront,
-  TALL_STATURE,
-  toLocalDir,
-  toLocalPoint,
+  tallPerson,
+  toLocalRays,
   toWorld,
 } from "./audience";
 import { boothPrism, prismContains, type SectorPrism, walkwayParts } from "./layout/amphitheaterLayout";
@@ -174,7 +173,7 @@ export function occupantOf(seat: Seat, p: Person): Occupant {
   const placement = placementOf(seat, p);
   return {
     placement,
-    prims: bodyPrimitives(p.hairStyle),
+    prims: bodyPrimitives(p),
     tall: p.tall,
     bound: { c: toWorld(placement, BODY_BOUNDS.c), r: BODY_BOUNDS.r * placement.scale },
   };
@@ -201,7 +200,7 @@ export function peopleBetween(venue: VenueConfig, seats: Seat[], index: number, 
     if (Math.hypot(s.position[0], s.position[2]) > rEye - SAME_ROW_TOLERANCE) continue;
     if (Math.hypot(s.position[0] - eye[0], s.position[2] - eye[2]) > reach) continue;
     const base = everyone?.[i] ?? personAt(s, i);
-    const p = i === front ? { ...base, stature: TALL_STATURE, tall: true, lean: 0 } : base;
+    const p = i === front ? tallPerson(base) : base;
     out.push(occupantOf(s, p));
   }
   return out;
@@ -238,12 +237,12 @@ function firstHit(
   return kind;
 }
 
-/** Ray vs a person's body primitives (in the person's local frame); smallest t or null. */
+/** Ray vs a person's body primitives (each in the frame of its group); smallest t or null. */
 export function rayBody(o: Vec3, d: Vec3, p: Occupant): number | null {
-  const ol = toLocalPoint(p.placement, o);
-  const dl = toLocalDir(p.placement, d);
+  const rays = toLocalRays(p.placement, o, d);
   let best: number | null = null;
   for (const prim of p.prims) {
+    const { o: ol, d: dl } = rays[prim.group ?? "body"];
     const s = prim.scale ?? [1, 1, 1];
     // An axis-aligned scale is a linear map: dividing by it keeps the ray parameter t.
     const os: Vec3 = [ol[0] / s[0], ol[1] / s[1], ol[2] / s[2]];

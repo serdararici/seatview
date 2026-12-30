@@ -401,7 +401,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
               detail={q.seatDetail}
               focusBlock={view === "block" ? blockId : null}
             />
-            <Audience seats={seats} people={people} nearCenters={nearCenters} quality={quality} midRadius={q.midRadius} mode={light} />
+            <Audience seats={seats} people={people} nearCenters={nearCenters} quality={quality} midRadius={q.midRadius} mode={light} detailed={live} buffered={q.postprocessing} animate={animate} />
             <SeatPicker scene={pickScene} ignore={seat ? selected : null} onHover={onHover} onPick={pickSeatIndex} />
             <SeatHighlight seats={seats} people={people} index={chosen ?? hovered} tone={chosen !== null ? "chosen" : "hover"} />
             <LabelTracker blocks={labelBlocks} store={labelStore} enabled={labelsOn} edge={view === "block"} />
@@ -419,7 +419,7 @@ export default function SeatScene({ venue, seats, images }: Props) {
             />
             <CaptureProbe />
             <Later when={live} buffered={q.postprocessing} onShown={onBand}>
-              <StageGear venue={venue} fine={q.beams} />
+              <StageGear venue={venue} fine={q.beams} buffered={q.postprocessing} animate={animate} />
             </Later>
             <Later when={bandShown} buffered={q.postprocessing} onShown={onScenery}>
               <Trees venue={venue} mode={light} share={q.treeShare} cards={q.leafCards} castShadow={q.treeShadows} />

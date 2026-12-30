@@ -1,11 +1,14 @@
-// Turns simple solids (the capsules and ellipsoids of engine/audience.ts) into
+// Turns simple solids (the capsules and ellipsoids of engine/people/body.ts) into
 // one smooth, organic surface: the solids are blended as a signed distance
 // field and meshed with "surface nets". The result stays within a few
 // millimeters of the plain solids, so the ray tests in the engine (picking,
-// sight lines) keep matching what is drawn. Units: meters.
+// sight lines) keep matching what is drawn. No Three.js here: this also runs in
+// a worker (see worker.ts). Units: meters.
 
-import * as THREE from "three";
-import type { Primitive } from "@/engine/audience";
+import type { Primitive } from "@/engine/people/body";
+
+/** Length of a vector; many times faster than Math.hypot, which matters for millions of samples. */
+export const len = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 
 /** Signed distance: negative inside. */
 export type Field = (x: number, y: number, z: number) => number;
@@ -33,7 +36,7 @@ export function primitiveField(p: Primitive): Field {
     const py = y / sy - ay;
     const pz = z / sz - az;
     const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / bb));
-    return (Math.hypot(px - bx * t, py - by * t, pz - bz * t) - p.r) * least;
+    return (len(px - bx * t, py - by * t, pz - bz * t) - p.r) * least;
   };
 }
 
@@ -43,8 +46,8 @@ export function ellipsoid(cx: number, cy: number, cz: number, rx: number, ry: nu
     const px = x - cx;
     const py = y - cy;
     const pz = z - cz;
-    const k0 = Math.hypot(px / rx, py / ry, pz / rz);
-    const k1 = Math.hypot(px / (rx * rx), py / (ry * ry), pz / (rz * rz));
+    const k0 = len(px / rx, py / ry, pz / rz);
+    const k1 = len(px / (rx * rx), py / (ry * ry), pz / (rz * rz));
     return k1 < 1e-9 ? -Math.min(rx, ry, rz) : (k0 * (k0 - 1)) / k1;
   };
 }
@@ -86,26 +89,38 @@ export function noise3(x: number, y: number, z: number): number {
   );
 }
 
+export interface Box {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
 /** Box around primitives, grown by `pad`. */
-export function boundsOf(prims: Primitive[], pad: number): THREE.Box3 {
-  const box = new THREE.Box3();
-  const v = new THREE.Vector3();
+export function boundsOf(prims: Primitive[], pad: number): Box {
+  const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   for (const p of prims) {
     const s = p.scale ?? [1, 1, 1];
     for (const c of p.kind === "sphere" ? [p.c] : [p.a, p.b]) {
-      for (const k of [-1, 1]) box.expandByPoint(v.set(c[0] + k * p.r * s[0], c[1] + k * p.r * s[1], c[2] + k * p.r * s[2]));
+      for (let i = 0; i < 3; i++) {
+        box.min[i] = Math.min(box.min[i], c[i] - p.r * s[i] - pad);
+        box.max[i] = Math.max(box.max[i], c[i] + p.r * s[i] + pad);
+      }
     }
   }
-  return box.expandByScalar(pad);
+  return box;
+}
+
+/** A plain triangle mesh. */
+export interface Surface {
+  position: Float32Array;
+  normal: Float32Array;
+  index: Uint32Array;
 }
 
 /** Meshes the zero surface of a field on a grid with the given cell size, with smooth normals. */
-export function meshField(f: Field, box: THREE.Box3, cell: number): THREE.BufferGeometry {
-  const { min } = box;
-  const size = box.getSize(new THREE.Vector3());
-  const nx = Math.ceil(size.x / cell) + 1;
-  const ny = Math.ceil(size.y / cell) + 1;
-  const nz = Math.ceil(size.z / cell) + 1;
+export function meshField(f: Field, { min, max }: Box, cell: number): Surface {
+  const nx = Math.ceil((max[0] - min[0]) / cell) + 1;
+  const ny = Math.ceil((max[1] - min[1]) / cell) + 1;
+  const nz = Math.ceil((max[2] - min[2]) / cell) + 1;
   const val = new Float32Array(nx * ny * nz);
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
   // Blocks of 4³ grid points far from the surface get one value for all: most of the box is empty or
@@ -116,11 +131,11 @@ export function meshField(f: Field, box: THREE.Box3, cell: number): THREE.Buffer
     for (let j0 = 0; j0 < ny; j0 += B)
       for (let i0 = 0; i0 < nx; i0 += B) {
         const mid = (B - 1) / 2;
-        const d = f(min.x + (i0 + mid) * cell, min.y + (j0 + mid) * cell, min.z + (k0 + mid) * cell);
+        const d = f(min[0] + (i0 + mid) * cell, min[1] + (j0 + mid) * cell, min[2] + (k0 + mid) * cell);
         const skip = Math.abs(d) > far;
         for (let k = k0; k < Math.min(nz, k0 + B); k++)
           for (let j = j0; j < Math.min(ny, j0 + B); j++)
-            for (let i = i0; i < Math.min(nx, i0 + B); i++) val[at(i, j, k)] = skip ? d : f(min.x + i * cell, min.y + j * cell, min.z + k * cell);
+            for (let i = i0; i < Math.min(nx, i0 + B); i++) val[at(i, j, k)] = skip ? d : f(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
       }
 
   // One vertex per cell that the surface crosses: the mean of its edge crossings.
@@ -152,7 +167,7 @@ export function meshField(f: Field, box: THREE.Box3, cell: number): THREE.Buffer
           n++;
         }
         vertexOf[at(i, j, k)] = pos.length / 3;
-        pos.push(min.x + (i + x / n) * cell, min.y + (j + y / n) * cell, min.z + (k + z / n) * cell);
+        pos.push(min[0] + (i + x / n) * cell, min[1] + (j + y / n) * cell, min[2] + (k + z / n) * cell);
       }
 
   // One quad per grid edge that the surface crosses, joining the four cells around it.
@@ -179,17 +194,18 @@ export function meshField(f: Field, box: THREE.Box3, cell: number): THREE.Buffer
   const e = cell * 0.5;
   for (let i = 0; i < pos.length; i += 3) {
     const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]];
-    const gx = f(x + e, y, z) - f(x - e, y, z);
-    const gy = f(x, y + e, z) - f(x, y - e, z);
-    const gz = f(x, y, z + e) - f(x, y, z - e);
-    const l = Math.hypot(gx, gy, gz) || 1;
+    // Four samples at the corners of a tetrahedron give the gradient.
+    const a = f(x + e, y - e, z - e);
+    const b = f(x - e, y - e, z + e);
+    const c = f(x - e, y + e, z - e);
+    const d = f(x + e, y + e, z + e);
+    const gx = a - b - c + d;
+    const gy = -a - b + c + d;
+    const gz = -a + b - c + d;
+    const l = len(gx, gy, gz) || 1;
     nor[i] = gx / l;
     nor[i + 1] = gy / l;
     nor[i + 2] = gz / l;
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  g.setIndex(index);
-  return g;
+  return { position: new Float32Array(pos), normal: nor, index: new Uint32Array(index) };
 }

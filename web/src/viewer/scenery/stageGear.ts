@@ -1,14 +1,14 @@
-// Geometry of the stage equipment and the stand-in performers, merged by
+// Geometry of the stage equipment (and, for weak devices, simple performers), merged by
 // material: "body" (vertex colors, matte) and "metal" (cymbals, stands,
 // fittings). Generic shapes, no brands. Units: meters, stage floor at y = 0,
 // each piece facing +z (the audience) before its own turn.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Primitive } from "@/engine/audience";
+import type { Primitive } from "@/engine/people/body";
 import type { PerformerConfig, StageGearConfig, TrussConfig, Vec3 } from "@/engine/types";
 import { colors, crowdPalette } from "@/theme";
-import { blend, boundsOf, meshField, primitiveField } from "../sdf";
+import { blend, boundsOf, type Field, meshField, primitiveField } from "../people/field";
 
 type Layer = "body" | "metal";
 interface Piece {
@@ -41,6 +41,7 @@ class Kit {
     plain.applyMatrix4(local).applyMatrix4(this.m);
     paint(plain, color);
     if (plain !== g) g.dispose();
+    if (!plain.getAttribute("normal")) plain.computeVertexNormals();
     this.pieces.push({ g: plain, layer });
   }
   box(size: Vec3, color: string, at: Vec3, turn?: Vec3, layer?: Layer) {
@@ -158,7 +159,105 @@ const GEAR: Record<StageGearConfig["kind"], (k: Kit, up: number) => void> = {
     k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.08, 14), BLACK, [0, y + 0.5, -0.6]);
     k.tube(0.03, [0, y, -0.6], [0, y + 0.5, -0.6], DARK);
   },
+  /** Worn rug under the band, slightly crooked, with a border. */
+  rug(k) {
+    k.box([3.4, 0.012, 2.3], "#4a1f1f", [0, 0.006, 0], [0, 0.04, 0]);
+    k.box([3.0, 0.004, 1.9], "#6b3a2a", [0, 0.013, 0], [0, 0.04, 0]);
+    k.box([2.6, 0.004, 1.5], "#3b2430", [0, 0.015, 0], [0, 0.04, 0]);
+  },
+  /** Low platform with a black skirt. */
+  riser(k, up) {
+    const h = up || 0.3;
+    k.box([2.4, 0.05, 1.8], DARK, [0, h - 0.025, 0]);
+    k.box([2.34, h - 0.05, 1.74], BLACK, [0, (h - 0.05) / 2, 0]);
+    for (const x of [-1.2, 1.2]) k.box([0.03, 0.055, 1.82], CHROME, [x, h - 0.025, 0], undefined, "metal");
+  },
+  /** Flight cases with metal edges, one on top of the other. */
+  case(k) {
+    const crate = (w: number, h: number, d: number, at: Vec3, turn: number) => {
+      k.box([w, h, d], "#26282c", at, [0, turn, 0]);
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const e = (x: number, y: number, z: number): Vec3 => [at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c];
+      for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) k.box([0.03, h + 0.01, 0.03], CHROME, e(x, 0, z), [0, turn, 0], "metal");
+      for (const y of [-h / 2, h / 2]) for (const z of [-d / 2, d / 2]) k.box([w, 0.03, 0.03], CHROME, e(0, y, z), [0, turn, 0], "metal");
+      k.box([0.12, 0.08, 0.02], CHROME, e(0, 0.05, d / 2 + 0.006), [0, turn, 0], "metal");
+    };
+    crate(1.1, 0.62, 0.6, [0, 0.41, 0], 0);
+    crate(0.8, 0.4, 0.5, [0.08, 0.93, 0.02], 0.12);
+    for (const x of [-0.42, 0.42]) for (const z of [-0.2, 0.2]) k.box([0.06, 0.1, 0.06], BLACK, [x, 0.05, z]);
+  },
+  /** Stand with two spare guitars. */
+  guitars(k) {
+    [-0.24, 0.24].forEach((x, i) => {
+      k.tube(0.012, [x - 0.14, 0, 0.16], [x, 0.5, -0.08], DARK);
+      k.tube(0.012, [x + 0.14, 0, 0.16], [x, 0.5, -0.08], DARK);
+      k.tube(0.012, [x, 0, -0.26], [x, 0.86, -0.08], DARK);
+      const at = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-0.16, 0, Math.PI / 2)).setPosition(x, 0.42, 0.06);
+      for (const p of guitarPieces(i === 0 ? WOOD : "#8d8a80", false)) k.add(p.g.applyMatrix4(at), p.color, [0, 0, 0], undefined, p.layer);
+    });
+  },
+  /** Floor lamp turned up at the back wall. */
+  uplight(k) {
+    k.box([0.34, 0.05, 0.22], BLACK, [0, 0.025, 0]);
+    k.add(new THREE.CylinderGeometry(0.13, 0.1, 0.24, 12), DARK, [0, 0.19, 0], [-0.35, 0, 0]);
+  },
+  /** Small things people leave on a stage: bottles, a towel, set lists, a pedal board. */
+  bits(k) {
+    for (const [x, z] of [[0.5, 0.05], [0.58, -0.08]]) k.add(new THREE.CylinderGeometry(0.032, 0.034, 0.2, 8), "#9fb4bd", [x, 0.1, z]);
+    k.box([0.21, 0.003, 0.297], "#e8e6df", [-0.35, 0.004, 0.1], [0, 0.3, 0]);
+    k.box([0.3, 0.04, 0.18], "#7d8a90", [0.75, 0.02, 0.02], [0, 0.5, 0]);
+    k.box([0.62, 0.05, 0.3], DARK, [0.05, 0.03, 0], [0.12, 0, 0]);
+    ["#8c3b2e", "#3c5a75", "#8a7a3a", "#4c4f55"].forEach((c, i) => k.box([0.09, 0.045, 0.13], c, [-0.17 + i * 0.145, 0.075, 0], [0.12, 0, 0]));
+  },
 };
+
+/** An electric guitar (or bass) lying along +x: body around the origin, strings toward +z. Used by performers and stands. */
+export function guitarPieces(color: string, bass: boolean): { g: THREE.BufferGeometry; color: string; layer: Layer }[] {
+  const s = new THREE.Shape();
+  // Outline of a double cutaway body, neck side at +x.
+  s.moveTo(-0.23, 0);
+  s.bezierCurveTo(-0.24, 0.13, -0.13, 0.18, -0.06, 0.15);
+  s.bezierCurveTo(-0.01, 0.12, 0.03, 0.12, 0.08, 0.15);
+  s.bezierCurveTo(0.15, 0.18, 0.2, 0.15, 0.2, 0.11);
+  s.bezierCurveTo(0.19, 0.08, 0.13, 0.09, 0.12, 0.03);
+  s.lineTo(0.12, -0.03);
+  s.bezierCurveTo(0.13, -0.08, 0.18, -0.08, 0.18, -0.12);
+  s.bezierCurveTo(0.16, -0.17, 0.09, -0.16, 0.05, -0.13);
+  s.bezierCurveTo(0.0, -0.11, -0.03, -0.13, -0.08, -0.16);
+  s.bezierCurveTo(-0.16, -0.19, -0.24, -0.12, -0.23, 0);
+  const body = new THREE.ExtrudeGeometry(s, { depth: 0.032, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.006, bevelSegments: 2, curveSegments: 8 });
+  body.translate(0, 0, -0.016);
+  const neck = bass ? 0.68 : 0.52;
+  const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.translate(x, y, z);
+  const out: { g: THREE.BufferGeometry; color: string; layer: Layer }[] = [
+    { g: body, color, layer: "body" },
+    { g: at(new THREE.BoxGeometry(neck, 0.048, 0.022), 0.1 + neck / 2, 0, 0.022), color: "#3a2416", layer: "body" },
+    { g: at(new THREE.BoxGeometry(0.17, 0.075, 0.016), 0.1 + neck + 0.075, 0.008, 0.012), color: "#5b3a22", layer: "body" },
+    { g: at(new THREE.BoxGeometry(0.17, 0.12, 0.004), -0.02, -0.03, 0.024), color: "#e4ded2", layer: "body" },
+    { g: at(new THREE.BoxGeometry(0.03, 0.075, 0.012), 0.03, 0, 0.028), color: BLACK, layer: "body" },
+    { g: at(new THREE.BoxGeometry(0.03, 0.075, 0.012), -0.05, 0, 0.028), color: BLACK, layer: "body" },
+    { g: at(new THREE.BoxGeometry(0.03, 0.08, 0.014), -0.12, 0, 0.028), color: CHROME, layer: "metal" },
+  ];
+  for (let i = 0; i < (bass ? 4 : 6); i++) {
+    const y = ((i + 0.5) / (bass ? 4 : 6) - 0.5) * 0.04;
+    out.push({ g: at(new THREE.BoxGeometry(neck + 0.24, 0.0018, 0.0018), 0.1 + neck / 2 - 0.1, y, 0.037), color: CHROME, layer: "metal" });
+    out.push({ g: at(new THREE.BoxGeometry(0.014, 0.02, 0.01), 0.1 + neck + 0.03 + (i % 3) * 0.042, (i % 2 ? 1 : -1) * 0.055, 0.012), color: CHROME, layer: "metal" });
+  }
+  return out;
+}
+
+function meshGeometry(f: Field, prims: Primitive[], cell: number): THREE.BufferGeometry {
+  const m = meshField(f, boundsOf(prims, cell * 2), cell);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(m.position, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(m.normal, 3));
+  g.setIndex(new THREE.BufferAttribute(m.index, 1));
+  return g;
+}
+
+/** Only drawn at full detail. */
+const EXTRAS: StageGearConfig["kind"][] = ["rug", "riser", "case", "guitars", "uplight", "bits"];
 
 /** Cables lying on the floor: from each piece in loose curves to the back of the stage. */
 function cable(k: Kit, from: readonly [number, number], backZ: number, seed: number) {
@@ -169,8 +268,8 @@ function cable(k: Kit, from: readonly [number, number], backZ: number, seed: num
   k.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, 0.014, 4), "#0b0b0c", [0, 0, 0]);
 }
 
-/** Stand-in person: a smooth body posed for a role. */
-function performer(k: Kit, p: PerformerConfig, i: number, fine: boolean) {
+/** Simple still performer for weak devices (the others get people/Performers.tsx). */
+function performer(k: Kit, p: PerformerConfig, i: number) {
   const seated = p.role === "drums";
   const lift = seated ? RISER : 0;
   const hip = seated ? 0.6 : 0.93;
@@ -207,15 +306,14 @@ function performer(k: Kit, p: PerformerConfig, i: number, fine: boolean) {
   ];
   const hair: Primitive[] = [{ kind: "sphere", c: [0, sh + 0.245, 0], r: 0.108, scale: [0.88, 1.02, 0.98], part: "hair" }];
   if (i % 2 === 1) hair.push({ kind: "capsule", a: [0, sh + 0.2, -0.05], b: [0, sh + 0.02, -0.08], r: 0.06, scale: [1.4, 1, 0.8], part: "hair" });
-  const add = (prims: Primitive[], color: string, joint: number, fineCell: number) => {
-    const cell = fine ? fineCell : fineCell * 2.2;
-    k.add(meshField(blend(prims.map(primitiveField), joint), boundsOf(prims, cell * 2), cell), color, [0, lift, 0]);
+  const add = (prims: Primitive[], color: string, joint: number, cell: number) => {
+    k.add(meshGeometry(blend(prims.map(primitiveField), joint), prims, cell), color, [0, lift, 0]);
   };
-  add(legs.map(cap), colors.performer, 0.04, 0.032);
+  add(legs.map(cap), colors.performer, 0.04, 0.07);
   for (const s of [-1, 1]) k.box([0.1, 0.09, 0.27], BLACK, [s * 0.18, lift + 0.045, seated ? 0.52 : 0.04]);
-  add(shirt, crowdPalette.performerShirts[i % crowdPalette.performerShirts.length], 0.05, 0.028);
-  add(skin, colors.performerHead, 0.02, 0.018);
-  add(hair, colors.performerHair, 0.02, 0.018);
+  add(shirt, crowdPalette.performerShirts[i % crowdPalette.performerShirts.length], 0.05, 0.062);
+  add(skin, colors.performerHead, 0.02, 0.04);
+  add(hair, colors.performerHair, 0.02, 0.04);
   if (p.role === "guitar") {
     // Body at the hip, neck up to the fretting hand, strap over the shoulder.
     const body = new THREE.CylinderGeometry(0.19, 0.19, 0.05, 20);
@@ -233,23 +331,27 @@ function performer(k: Kit, p: PerformerConfig, i: number, fine: boolean) {
 
 /**
  * Everything standing on (or hanging over) the stage, per material layer.
- * Not `fine` (weak devices): coarser performers, no cables, all in one layer.
+ * Not `fine` (weak devices): simple performers included, no cables or extras, all in one layer.
  */
 export function stageGearGeometry(gear: StageGearConfig[], performers: PerformerConfig[], stageTop: number, backZ: number, fine: boolean): Record<Layer, THREE.BufferGeometry | null> {
   const pieces: Piece[] = [];
   gear.forEach((g, i) => {
-    const k = new Kit(placeAt(g.position, stageTop, g.yaw));
+    const extra = EXTRAS.includes(g.kind);
+    if (extra && !fine) return;
+    // What stands on a platform is lifted by `up`; hanging and platform pieces use it themselves.
+    const lift = fine && g.kind !== "array" && g.kind !== "riser" ? g.up : 0;
+    const k = new Kit(placeAt(g.position, stageTop + lift, g.yaw));
     GEAR[g.kind](k, g.up);
     pieces.push(...k.pieces);
-    if (fine && g.kind !== "array") {
+    if (fine && !extra && g.kind !== "array") {
       const floor = new Kit(placeAt([0, 0], stageTop, 0));
       cable(floor, g.position, backZ, i + 1);
       pieces.push(...floor.pieces);
     }
   });
-  performers.forEach((p, i) => {
+  if (!fine) performers.forEach((p, i) => {
     const k = new Kit(placeAt(p.position, stageTop, p.yaw));
-    performer(k, p, i, fine);
+    performer(k, p, i);
     pieces.push(...k.pieces);
   });
   if (!fine) for (const p of pieces) p.layer = "body";

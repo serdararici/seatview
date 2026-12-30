@@ -13,7 +13,7 @@ import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HAIR_STYLES, type Person, placementOf } from "@/engine/audience";
 import type { Seat } from "@/engine/types";
 import { colors } from "@/theme";
-import { personGeometry } from "./personGeometry";
+import { personGeometry } from "./people/plain";
 import { shellSeatGeometry } from "./seatGeometry";
 
 /** Outline width in CSS px: hover, and the pulse of a chosen seat (from → to). */

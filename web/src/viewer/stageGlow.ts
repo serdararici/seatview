@@ -42,12 +42,27 @@ const ROUGHNESS: Partial<Record<SurfaceKind, string>> = {
   hair: "roughnessFactor = clamp(roughnessFactor + (strand - 0.5) * 0.3, 0.2, 1.0);",
 };
 
+/** Extra shader code of a material that brings its own surface (viewer/people/materials.ts). */
+export interface SurfaceCode {
+  /** Name for the program cache. */
+  name: string;
+  uniforms?: Record<string, THREE.IUniform>;
+  vertexHead: string;
+  vertexMain: string;
+  head: string;
+  color: string;
+  roughness?: string;
+  normal?: string;
+  /** Runs before the stage light is added; may change outgoingLight. */
+  light?: string;
+}
+
 /** Adds the stage light (and the surface detail, when `detailed`) to a standard material. */
-export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T, kind: SurfaceKind, detailed: boolean): T {
+export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T, kind: SurfaceKind, detailed: boolean, own?: SurfaceCode): T {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, stageGlow);
+    Object.assign(shader.uniforms, stageGlow, own?.uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 uStagePos;\nvarying vec3 vStageDir;\nvarying vec3 vLocal;\nvarying float vSeed;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 uStagePos;\nvarying vec3 vStageDir;\nvarying vec3 vLocal;\nvarying float vSeed;\n" + (own?.vertexHead ?? ""))
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -57,7 +72,8 @@ export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T,
           vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 437.58);
         #else
           vSeed = 0.0;
-        #endif`,
+        #endif
+        ${own?.vertexMain ?? ""}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -81,13 +97,16 @@ export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T,
             mix(mix(sHash(i), sHash(i + vec3(1, 0, 0)), f.x), mix(sHash(i + vec3(0, 1, 0)), sHash(i + vec3(1, 1, 0)), f.x), f.y),
             mix(mix(sHash(i + vec3(0, 0, 1)), sHash(i + vec3(1, 0, 1)), f.x), mix(sHash(i + vec3(0, 1, 1)), sHash(i + vec3(1, 1, 1)), f.x), f.y),
             f.z);
-        }`,
+        }
+        ${own?.head ?? ""}`,
       )
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${detailed ? DETAIL[kind] : ""}`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${detailed ? (ROUGHNESS[kind] ?? "") : ""}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${own ? own.color : detailed ? DETAIL[kind] : ""}`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${own ? (own.roughness ?? "") : detailed ? (ROUGHNESS[kind] ?? "") : ""}`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${own?.normal ?? ""}`)
       .replace(
         "#include <opaque_fragment>",
         `{
+          ${own?.light ?? ""}
           ${kind === "seat" ? "" : "outgoingLight *= uCrowd;"}
           float sd = length(vStageDir);
           vec3 sl = vStageDir / max(sd, 1e-3);
@@ -103,6 +122,6 @@ export function withStageGlow<T extends THREE.MeshStandardMaterial>(material: T,
         #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => `stage-${kind}-${detailed}`;
+  material.customProgramCacheKey = () => `stage-${kind}-${detailed}-${own?.name ?? ""}`;
   return material;
 }

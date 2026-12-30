@@ -28,9 +28,10 @@ for (const [name, q] of views) {
   const page = await browser.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-  await page.goto(`${venue}?debug=1${q}`, { waitUntil: "load", timeout: 90000 });
+  await page.goto(`${venue}?debug=1&quality=high${q}`, { waitUntil: "load", timeout: 90000 });
   await page.waitForFunction(() => (window.__seatview?.frames.length ?? 0) > 60 && window.__seatviewPickCheck, { timeout: 90000 });
   if (q.includes("seat=")) await page.waitForSelector('section[aria-labelledby="seat-title"]', { timeout: 30000 });
+  if (q.includes("seat=") && !q.includes("bos")) await page.waitForFunction(() => window.__seatviewPeople, { timeout: 60000 });
   await new Promise((r) => setTimeout(r, 1500));
   const r = await page.evaluate((n) => window.__seatviewPickCheck(n, 7), points);
   const pct = (k) => ((100 * k) / r.hits).toFixed(1);

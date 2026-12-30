@@ -63,7 +63,6 @@ export default function MaskProbe({ venue, seats }: { venue: VenueConfig; seats:
       scene.fog = null;
       scene.add(marker);
       const rays: boolean[] = [];
-      void rays;
       let visible = 0;
       let total = 0;
       for (const t of targets) {

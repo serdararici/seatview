@@ -13,9 +13,10 @@ import * as THREE from "three";
 import { ROOF_FASCIA as FASCIA } from "@/engine/layout/scenery";
 import type { StageRoofConfig, VenueConfig } from "@/engine/types";
 import { colors, type LightMode, scenePalettes } from "@/theme";
+import Performers from "../people/Performers";
 import { stageGlow } from "../stageGlow";
 import { boxUvMeters, useSurface } from "../surfaces";
-import { stageGearGeometry, trussGeometry } from "./stageGear";
+import { RISER, stageGearGeometry, trussGeometry } from "./stageGear";
 import { glowTexture, roofRibTexture, roughStoneTexture } from "./textures";
 
 /** Visible on the default layer and on the sight-line mask layer (2). */
@@ -176,12 +177,12 @@ export default function StageSet({ venue, mode, beams, textures }: Props) {
               position={[x, sourceY, truss.z]}
               target={[x * 0.5, stageTop, frontZ - 4]}
               color={lightColors[i % lightColors.length]}
-              intensity={2100}
+              intensity={i === 1 ? 650 : 1500} // the middle one shares its spot with the key light
               angle={0.55}
             />
           ))}
           {/* White key light on the performers (downstage center). */}
-          <SpotFrom position={[0, sourceY, truss.z]} target={[0, stageTop + 1, frontZ - 3]} color="#fff6ea" intensity={1500} angle={0.42} />
+          <SpotFrom position={[0, sourceY, truss.z]} target={[0, stageTop + 1, frontZ - 3]} color="#ffeedd" intensity={430} angle={0.5} />
           {/* Soft warm-white light under the roof: back wall, wings, underside. */}
           {[-8, 8].map((x) => (
             <pointLight key={x} position={[x, roof.eaveHeight - FASCIA - 3.5, frontZ - 6]} color="#ffe9d0" intensity={150} distance={30} decay={2} />
@@ -218,8 +219,8 @@ export default function StageSet({ venue, mode, beams, textures }: Props) {
   );
 }
 
-/** Band set-up, cables and stand-in performers (built after the first picture, see Later). `fine`: full detail. */
-export function StageGear({ venue, fine }: { venue: VenueConfig; fine: boolean }) {
+/** Band set-up, cables and performers (built after the first picture, see Later). `fine`: full detail. */
+export function StageGear({ venue, fine, buffered, animate }: { venue: VenueConfig; fine: boolean; buffered: boolean; animate: boolean }) {
   const s = venue.scenery;
   const stage = venue.stage;
   const gear = useMemo(() => (s ? stageGearGeometry(s.stageGear, s.performers, stage.height, stage.position[2] - stage.depth + 0.3, fine) : null), [s, stage, fine]);
@@ -230,8 +231,14 @@ export function StageGear({ venue, fine }: { venue: VenueConfig; fine: boolean }
     },
     [gear],
   );
+  const lift = useMemo(() => ({ drums: RISER, keys: s?.stageGear.find((g) => g.kind === "keys")?.up ?? 0 }), [s]);
   return (
     <>
+      {fine && s && (
+        <group position-y={stage.height}>
+          <Performers performers={s.performers} lift={lift} buffered={buffered} animate={animate} />
+        </group>
+      )}
       {gear?.body && (
         <mesh geometry={gear.body} castShadow receiveShadow>
           <meshStandardMaterial vertexColors roughness={0.72} />
